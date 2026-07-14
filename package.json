@@ -1,0 +1,12 @@
+{
+  "name": "self-hosted-livestream",
+  "version": "1.0.0",
+  "description": "Self-hosted live streaming webpage (WebRTC + WebSocket signaling, no third-party APIs)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

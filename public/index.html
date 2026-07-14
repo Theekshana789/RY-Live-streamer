@@ -1,0 +1,3089 @@
+<!DOCTYPE html>
+<html lang="si">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Live Class Stream</title>
+<style>
+  :root{
+    --bg:#0f1115; --panel:#171a21; --panel2:#1f232c; --accent:#4f7cff;
+    --accent2:#2ecc71; --danger:#e5484d; --text:#eef1f6; --muted:#9aa3b2; --border:#2a2f3a;
+  }
+  *{box-sizing:border-box;}
+  html{font-size:clamp(14px, 1vw + 8px, 19px);} /* device size ekata anuwa base text/scale eka fluid widiyata wenas wenawa */
+  body{margin:0;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:var(--text);}
+  .hidden{display:none !important;}
+
+  /* ---------- Landing ---------- */
+  #landing{max-width:420px;margin:60px auto;background:var(--panel);border:1px solid var(--border);
+    border-radius:14px;padding:28px;}
+  #landing h1{font-size:20px;margin:0 0 4px;}
+  #landing p{color:var(--muted);font-size:14px;margin:0 0 20px;}
+  .role-tabs{display:flex;gap:8px;margin-bottom:18px;}
+  .role-tab{flex:1;padding:10px;text-align:center;border-radius:8px;border:1px solid var(--border);
+    cursor:pointer;background:var(--panel2);font-size:14px;}
+  .role-tab.active{background:var(--accent);border-color:var(--accent);color:#fff;}
+  label{font-size:13px;color:var(--muted);display:block;margin:14px 0 6px;}
+  input[type=text],input[type=password]{width:100%;padding:11px 12px;border-radius:8px;border:1px solid var(--border);
+    background:var(--panel2);color:var(--text);font-size:14px;outline:none;}
+  input:focus{border-color:var(--accent);}
+  .btn{cursor:pointer;border:none;border-radius:8px;padding:12px 16px;font-size:14px;font-weight:600;}
+  .btn-primary{background:var(--accent);color:#fff;width:100%;margin-top:20px;}
+  .btn-primary:hover{filter:brightness(1.1);}
+  #landingError{color:var(--danger);font-size:13px;margin-top:10px;min-height:16px;}
+
+  /* ---------- App layout ---------- */
+  #app{display:none;height:100dvh;overflow:hidden;}
+  #app.live{display:block;}
+  .stage{height:100%;}
+  .stage{display:flex;flex-direction:column;background:#000;position:relative;min-height:0;min-width:0;
+    transition:height .25s ease;}
+  .topbar{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;
+    padding:10px 16px;background:linear-gradient(180deg,rgba(0,0,0,.7),transparent);z-index:5;}
+  .badge{background:var(--accent2);color:#04160a;font-weight:700;font-size:12px;padding:4px 10px;border-radius:20px;}
+  .badge.offline{background:var(--danger);color:#fff;}
+  .badge.host{background:#ffb020;color:#231600;}
+  #shareLink{font-size:12px;color:var(--muted);background:var(--panel2);padding:6px 10px;border-radius:6px;
+    cursor:pointer;border:1px solid var(--border);}
+  video{width:100%;height:100%;object-fit:contain;background:#000;}
+  #videoWrap{flex:1;position:relative;display:flex;align-items:center;justify-content:center;}
+  #placeholder{color:var(--muted);font-size:15px;text-align:center;}
+  #waitingRoomOverlay{position:absolute;inset:0;z-index:6;display:flex;flex-direction:column;gap:8px;
+    align-items:center;justify-content:center;text-align:center;background:rgba(10,12,16,.92);color:var(--text);
+    font-size:15px;padding:20px;}
+  #waitingRoomOverlay small{color:var(--muted);font-size:12px;}
+
+  /* Shown to students instead of the video when the host's camera is off
+     (but hidden again the moment the host is screen-sharing, since then
+     there IS visible content even with the camera off). */
+  #hostCamOffOverlay{position:absolute;inset:0;z-index:3;display:flex;flex-direction:column;gap:10px;
+    align-items:center;justify-content:center;text-align:center;background:#111318;color:var(--text);}
+  #hostCamOffAvatar{width:72px;height:72px;border-radius:50%;background:var(--panel2);border:1px solid var(--border);
+    display:flex;align-items:center;justify-content:center;font-size:32px;}
+  #hostCamOffName{font-size:16px;font-weight:600;}
+
+  /* ---------- Tap-to-toggle chrome (student viewing experience) ----------
+     Tapping the video player once hides the top LIVE badge + bottom controls
+     bar (more screen for the stream); tapping again brings them back. */
+  .topbar{transition:opacity .2s ease;}
+  .stage.chrome-hidden .topbar{opacity:0;pointer-events:none;}
+  .stage.chrome-hidden #studentControls{display:none !important;}
+  #selfViewWrap{position:absolute;bottom:14px;right:14px;width:clamp(90px, 16vw, 160px);aspect-ratio:4/3;
+    border-radius:10px;overflow:hidden;border:2px solid var(--border);background:#000;z-index:4;
+    box-shadow:0 4px 14px rgba(0,0,0,.4);}
+  #selfViewWrap video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1);} /* student ge own camera eka mirror karala penei */
+  #selfViewWrap .self-view-label{position:absolute;bottom:4px;left:6px;font-size:11px;background:rgba(0,0,0,.65);
+    padding:2px 7px;border-radius:5px;}
+
+  .controls{display:flex;gap:clamp(6px, 1.2vw, 14px);justify-content:center;align-items:center;padding:clamp(10px, 1.6vw, 20px);
+    background:var(--panel);border-top:1px solid var(--border);flex-wrap:wrap;}
+  .ctrl-btn{width:clamp(44px, 5vw, 60px);height:clamp(44px, 5vw, 60px);border-radius:50%;border:1px solid var(--border);
+    background:var(--panel2);color:var(--text);cursor:pointer;font-size:18px;display:flex;align-items:center;justify-content:center;}
+  .ctrl-btn svg{width:clamp(18px, 1.8vw, 26px);height:clamp(18px, 1.8vw, 26px);}
+  .ctrl-btn.off{background:var(--danger);border-color:var(--danger);}
+  .ctrl-btn.locked{box-shadow:0 0 0 2px var(--danger) inset;opacity:.7;cursor:not-allowed;}
+  .ctrl-btn.on-highlight{background:var(--accent);border-color:var(--accent);}
+  .ctrl-btn{position:relative;}
+  .chat-unread-dot{position:absolute;top:2px;right:2px;width:11px;height:11px;border-radius:50%;
+    background:var(--danger);border:2px solid var(--panel);pointer-events:none;}
+
+  .mic-source-select{
+    background:var(--panel2);color:var(--text);border:1px solid var(--border);
+    border-radius:8px;padding:0 8px;height:clamp(44px, 5vw, 60px);font-size:12px;max-width:150px;
+    cursor:pointer;
+  }
+  @media (max-width: 760px){
+    .mic-source-select{height:40px;font-size:11px;max-width:120px;padding:0 6px;}
+  }
+  @media (max-width: 400px){
+    .mic-source-select{max-width:96px;font-size:10px;}
+  }
+  .ctrl-btn:hover{filter:brightness(1.15);}
+  .end-btn{background:var(--danger);border-color:var(--danger);}
+  #remoteVideo.mirrored{transform:scaleX(-1);}
+
+  /* ---------- Full screen ---------- */
+  .stage:fullscreen{width:100vw !important;height:100vh !important;max-height:100vh !important;flex:none !important;}
+  .stage:-webkit-full-screen{width:100vw !important;height:100vh !important;max-height:100vh !important;flex:none !important;}
+  .stage:fullscreen #videoWrap{flex:1;min-height:0;}
+  .stage:-webkit-full-screen #videoWrap{flex:1;min-height:0;}
+  /* Full screen (Zoom/Meet style): LIVE badge + controls bar are HIDDEN the
+     moment full screen starts. Tapping the video toggles them back on/off
+     (JS adds/removes .chrome-hidden on .stage) - this works the same with
+     touch as with a mouse, unlike hover-only reveal. */
+  .stage:fullscreen #hostControls,
+  .stage:-webkit-full-screen #hostControls,
+  .stage:fullscreen #studentControls,
+  .stage:-webkit-full-screen #studentControls{
+    position:absolute;left:50%;bottom:18px;transform:translateX(-50%);
+    background:rgba(0,0,0,.55);backdrop-filter:blur(6px);border-radius:14px;
+    padding:8px clamp(10px,1.6vw,20px);z-index:6;
+  }
+  .stage:fullscreen .topbar,
+  .stage:-webkit-full-screen .topbar{
+    position:absolute;top:0;left:0;right:0;z-index:6;
+    background:linear-gradient(to bottom, rgba(0,0,0,.5), transparent);
+  }
+  .stage.chrome-hidden #hostControls{display:none !important;}
+
+  /* ---------- Students grid (host monitoring view) ---------- */
+  #studentsGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(clamp(110px, 12vw, 190px),1fr));gap:8px;padding:10px;
+    overflow-y:auto;flex:1;align-content:start;}
+  .stu-tile{position:relative;background:#000;border-radius:8px;overflow:hidden;aspect-ratio:4/3;border:1px solid var(--border);}
+  .stu-tile video{width:100%;height:100%;object-fit:cover;}
+  .stu-tile .stu-name{position:absolute;bottom:4px;left:6px;font-size:11px;background:rgba(0,0,0,.65);
+    padding:2px 6px;border-radius:4px;max-width:calc(100% - 40px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .stu-tile .stu-icons{position:absolute;top:4px;right:6px;font-size:12px;display:flex;gap:4px;}
+  .stu-tile .stu-icons span{background:rgba(0,0,0,.65);border-radius:4px;padding:2px 4px;}
+  .stu-tile .stu-camoff{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    background:var(--panel2);font-size:28px;color:var(--muted);}
+  #studentsEmpty{color:var(--muted);font-size:13px;text-align:center;padding:20px;}
+  .stu-tile.stu-waiting{opacity:.4;}
+  .stu-tile.stu-waiting::after{content:'Waiting Room';position:absolute;inset:0;display:flex;align-items:center;
+    justify-content:center;font-size:11px;background:rgba(0,0,0,.55);color:#ffb020;font-weight:700;}
+  /* Active speaker (Zoom-style yellow ring) + pinned highlight */
+  .stu-tile.speaking{box-shadow:0 0 0 3px #ffcc00 inset;border-color:#ffcc00;}
+  .stu-tile.stu-pinned{border-color:var(--accent);border-width:2px;}
+  .stu-mini-btn.active{background:var(--accent);border-color:var(--accent);color:#fff;}
+  .stu-tile-actions{position:absolute;bottom:4px;right:6px;display:flex;gap:4px;opacity:0;transition:opacity .15s;}
+  .stu-tile:hover .stu-tile-actions{opacity:1;}
+  .stu-tile-actions .stu-mini-btn{background:rgba(0,0,0,.7);border:1px solid var(--border);color:var(--text);
+    border-radius:5px;width:24px;height:24px;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;}
+  .stu-tile-actions .stu-mini-btn.danger:hover{background:var(--danger);border-color:var(--danger);}
+  .stu-icons span.off{color:var(--danger);}
+
+  /* ---------- Host per-student & bulk controls ---------- */
+  .stu-controls{display:flex;gap:4px;}
+  .stu-mini-btn{border:1px solid var(--border);background:var(--panel2);color:var(--text);border-radius:6px;
+    font-size:12px;padding:4px 7px;cursor:pointer;}
+  .stu-mini-btn.locked{background:var(--danger);border-color:var(--danger);}
+  .stu-mini-btn.danger:hover{background:var(--danger);border-color:var(--danger);}
+  .stu-mini-btn svg{display:block;}
+  #participantList li{justify-content:space-between;}
+
+  /* ---------- Floating popup (Zoom-style chat/participants/poll window) ---------- */
+  .tabpanel{flex:1;overflow:hidden;display:flex;flex-direction:column;}
+  .floating-panel{
+    position:fixed;right:16px;bottom:96px;
+    width:min(380px, 92vw);
+    max-height:min(65vh, 560px);
+    background:var(--panel);border:1px solid var(--border);border-radius:14px;
+    box-shadow:0 10px 34px rgba(0,0,0,.5);
+    display:flex;flex-direction:column;overflow:hidden;
+    z-index:50;
+  }
+  .floating-panel.hidden{display:none;}
+  .floating-panel-header{
+    display:flex;justify-content:space-between;align-items:center;
+    padding:12px 14px;border-bottom:1px solid var(--border);
+    font-size:14px;font-weight:700;flex:none;
+  }
+  .floating-close{cursor:pointer;color:var(--muted);display:flex;align-items:center;
+    border-radius:6px;padding:4px;}
+  .floating-close:hover{color:var(--text);background:var(--panel2);}
+  .floating-panel-body{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;}
+  .ctrl-btn[data-panel].active{background:var(--accent);border-color:var(--accent);}
+
+  #chatMessages{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px;}
+  .msg{font-size:13px;line-height:1.4;}
+  .msg .who{font-weight:700;color:var(--accent);}
+  .msg .who.host{color:#ffb020;}
+  .msg.system{color:var(--muted);font-style:italic;font-size:12px;}
+  #chatInputRow{display:flex;gap:8px;padding:10px;border-top:1px solid var(--border);}
+  #chatInputRow input{flex:1;}
+  #chatInputRow button{background:var(--accent);color:#fff;border:none;border-radius:8px;padding:0 14px;cursor:pointer;}
+  #chatDisabledNote{padding:10px;font-size:12px;color:var(--muted);text-align:center;}
+
+  #participantList{list-style:none;margin:0;padding:8px;overflow-y:auto;flex:1;}
+  #participantList li{padding:9px 10px;border-radius:8px;font-size:13px;display:flex;align-items:center;gap:8px;}
+  #participantList li:hover{background:var(--panel2);}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--accent2);}
+  .hostTools{padding:10px;border-top:1px solid var(--border);}
+  .hostTools .btn{width:100%;background:var(--panel2);border:1px solid var(--border);color:var(--text);margin-top:8px;}
+
+  /* ---------- Poll ---------- */
+  #panelPoll{overflow-y:auto;padding:12px;flex:1;}
+  .poll-question{font-size:15px;font-weight:700;margin:0 0 12px;}
+  .poll-option-btn{display:block;width:100%;text-align:left;padding:11px 12px;margin-bottom:8px;border-radius:8px;
+    border:1px solid var(--border);background:var(--panel2);color:var(--text);cursor:pointer;font-size:14px;}
+  .poll-option-btn:hover{border-color:var(--accent);}
+  .poll-option-btn.selected{border-color:var(--accent);background:rgba(79,124,255,.18);}
+  .poll-option-btn:disabled{cursor:not-allowed;opacity:.85;}
+  .poll-bar-row{margin-bottom:12px;font-size:13px;}
+  .poll-bar-label{display:flex;justify-content:space-between;gap:8px;margin-bottom:4px;}
+  .poll-bar-label .poll-opt-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .poll-bar-label .poll-opt-pct{font-weight:700;color:var(--accent);white-space:nowrap;}
+  .poll-bar-track{background:var(--panel2);border-radius:6px;overflow:hidden;height:20px;border:1px solid var(--border);}
+  .poll-bar-fill{background:var(--accent);height:100%;transition:width .35s ease;min-width:2px;}
+  .poll-bar-row.answered .poll-bar-fill{background:var(--accent2);}
+  #pollCreateBox{border-bottom:1px solid var(--border);padding-bottom:14px;margin-bottom:14px;}
+  #pollCreateBox label{margin:10px 0 4px;}
+  .poll-option-input-row{display:flex;gap:6px;margin-top:6px;}
+  .poll-option-input-row input{flex:1;}
+  .poll-remove-opt{background:var(--panel2);border:1px solid var(--border);color:var(--danger);
+    border-radius:6px;cursor:pointer;padding:0 12px;font-size:16px;line-height:1;}
+  #pollAddOptBtn{width:100%;margin-top:8px;background:var(--panel2);border:1px solid var(--border);color:var(--text);}
+  #pollSendBtn{width:100%;margin-top:14px;background:var(--accent);color:#fff;}
+  #pollEndBtn{width:100%;margin-top:10px;background:var(--danger);color:#fff;}
+  #pollTotalNote{color:var(--muted);font-size:12px;margin-top:2px;}
+  #pollEmptyNote{color:var(--muted);font-size:13px;text-align:center;padding:30px 10px;}
+  #pollAnsweredNote{color:var(--accent2);font-size:12px;margin:0 0 10px;font-weight:700;}
+
+  /* ---------- Mobile responsive ---------- */
+  @media (max-width: 760px){
+    body{overflow-x:hidden;}
+    #landing{max-width:100%;margin:0;border:none;border-radius:0;min-height:100dvh;padding:20px;}
+    .topbar{padding:8px 10px;}
+    .badge{font-size:11px;padding:3px 8px;}
+    #shareLink{font-size:11px;padding:5px 8px;}
+    .controls{padding:10px;gap:6px;}
+    .ctrl-btn{width:44px;height:44px;font-size:16px;}
+    #chatMessages{padding:8px;}
+    #chatInputRow input{font-size:16px;} /* prevents iOS auto-zoom on focus */
+    .floating-panel{left:8px;right:8px;bottom:78px;width:auto;max-height:58dvh;}
+  }
+
+  @media (max-width: 400px){
+    .ctrl-btn{width:40px;height:40px;font-size:15px;}
+  }
+
+  /* Phones rotated sideways (short viewport height) */
+  @media (max-width: 900px) and (max-height: 500px) and (orientation: landscape){
+    .floating-panel{max-height:82dvh;bottom:70px;}
+  }
+
+  /* ---------- Tablet (portrait/landscape) ---------- */
+  @media (min-width: 761px) and (max-width: 1080px){
+    #landing{max-width:480px;}
+  }
+
+  /* ---------- Large screens / Smart TV (viewed from a distance) ---------- */
+  @media (min-width: 1600px){
+    html{font-size:20px;}
+    #landing{max-width:520px;}
+    .topbar{padding:16px 24px;}
+    .badge{font-size:15px;padding:6px 14px;}
+    #shareLink{font-size:14px;padding:8px 14px;}
+    #chatMessages,.msg{font-size:15px;}
+    #participantList li{font-size:15px;padding:12px;}
+    .floating-panel{width:min(440px,40vw);max-height:min(70vh,680px);}
+  }
+</style>
+</head>
+<body>
+
+<!-- ========== LANDING ========== -->
+<div id="landing">
+  <h1>🎥 Live Class Stream</h1>
+  <p>Third-party app (Zoom/Google Meet) එකක් නැතුව, self-hosted live stream.</p>
+
+  <div class="role-tabs">
+    <div class="role-tab active" id="tabStudent">Student ලෙස Join වෙන්න</div>
+    <div class="role-tab" id="tabHost">Host ලෙස Stream කරන්න</div>
+  </div>
+
+  <label>ඔබේ නම</label>
+  <input type="text" id="nameInput" placeholder="ඔබේ නම ලියන්න" maxlength="40" />
+
+  <div id="hostCodeWrap" class="hidden">
+    <label>Host Security Code</label>
+    <input type="password" id="codeInput" placeholder="Security code එක ලියන්න" />
+    <label style="display:flex;align-items:center;gap:8px;margin-top:16px;">
+      <input type="checkbox" id="defaultMicChk" checked style="width:16px;height:16px;" />
+      Students ලා Join වෙනකොට Mic On විදිහට තියෙන්න
+    </label>
+    <label style="display:flex;align-items:center;gap:8px;margin-top:8px;">
+      <input type="checkbox" id="defaultCamChk" checked style="width:16px;height:16px;" />
+      Students ලා Join වෙනකොට Camera On විදිහට තියෙන්න
+    </label>
+  </div>
+
+  <div id="meetingCodeWrap">
+    <label>Meeting Code</label>
+    <input type="text" id="meetingCodeInput" placeholder="උදා: K7X-42Q (Host විසින් දෙන code එක)" style="text-transform:uppercase" maxlength="9" />
+  </div>
+
+  <button class="btn btn-primary" id="joinBtn">Join වෙන්න</button>
+  <div id="landingError"></div>
+</div>
+
+<!-- ========== APP ========== -->
+<div id="app">
+  <div class="stage">
+    <div class="topbar">
+      <span id="statusBadge" class="badge offline">Offline</span>
+      <span style="display:flex;gap:8px;align-items:center;">
+        <span id="fullscreenBtn" title="Full Screen" style="font-size:11px;color:var(--muted);background:var(--panel2);
+          padding:6px 10px;border-radius:6px;cursor:pointer;border:1px solid var(--border);">⛶ Full Screen</span>
+        <span id="shareLink" title="Copy stream link">🔗 Link Copy කරන්න</span>
+      </span>
+    </div>
+    <div id="videoWrap">
+      <video id="remoteVideo" autoplay playsinline></video>
+      <div id="placeholder">Stream එක පටන් ගැනීම බලාපොරොත්තුවෙන්...</div>
+      <div id="selfViewWrap" class="hidden">
+        <video id="selfView" autoplay playsinline muted></video>
+        <span class="self-view-label">ඔබ</span>
+      </div>
+      <div id="hostCamOffOverlay" class="hidden">
+        <div id="hostCamOffAvatar">👤</div>
+        <div id="hostCamOffName"></div>
+      </div>
+      <div id="waitingRoomOverlay" class="hidden">
+        <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        <div>Host විසින් ඔබව තාවකාලිකව Waiting Room එකකට දමා ඇත</div>
+        <small>ටිකක් ඉන්න, host ආයෙත් class එකට ගන්නවා</small>
+      </div>
+    </div>
+    <div class="controls" id="hostControls">
+      <button class="ctrl-btn" id="micBtn" title="Mic on/off">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+      </button>
+      <select class="mic-source-select" id="micSourceSelect" title="Mic source එක තෝරන්න (headset/handsfree හෝ device eke mic)">
+        <option value="">📱 Device Mic (default)</option>
+      </select>
+      <button class="ctrl-btn" id="camBtn" title="Camera on/off">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+      </button>
+      <button class="ctrl-btn hidden" id="switchCamBtn" title="Front/Back Camera මාරු කරන්න">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10"/><path d="M20.49 15a9 9 0 0 1-14.85 3.36L1 14"/></svg>
+      </button>
+      <button class="ctrl-btn" id="mirrorBtn" title="Video Mirror on/off">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M16 7l4 5-4 5"/><path d="M8 7L4 12l4 5"/></svg>
+      </button>
+      <button class="ctrl-btn" id="screenBtn" title="Screen share on/off">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+      </button>
+      <button class="ctrl-btn" id="driveBtn" title="Google Drive එකට auto-save on/off">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3h8l6 10.5-3 5.5H5l-3-5.5L8 3z"/><line x1="8" y1="3" x2="14.5" y2="13.5"/><line x1="16" y1="19" x2="10" y2="9"/></svg>
+      </button>
+      <button class="ctrl-btn end-btn" id="endBtn" title="Stream එක නවත්වන්න">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
+      </button>
+      <span style="width:1px;align-self:stretch;background:var(--border);margin:4px 2px;"></span>
+      <button class="ctrl-btn" id="panelBtnChat" data-panel="chat" title="Chat">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+        <span class="chat-unread-dot" style="display:none;"></span>
+      </button>
+      <button class="ctrl-btn" id="panelBtnPeople" data-panel="people" title="Participants">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      </button>
+      <button class="ctrl-btn hidden" id="panelBtnStudents" data-panel="students" title="Students">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+      </button>
+      <button class="ctrl-btn" id="panelBtnPoll" data-panel="poll" title="Poll">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+      </button>
+      <button class="ctrl-btn" id="panelBtnSettings" data-panel="settings" title="Settings">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+    </div>
+    <div class="controls hidden" id="studentControls">
+      <button class="ctrl-btn" id="studentMicBtn" title="ඔබේ Mic on/off">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+      </button>
+      <select class="mic-source-select" id="studentMicSourceSelect" title="Mic source එක තෝරන්න (headset/handsfree හෝ device eke mic)">
+        <option value="">📱 Device Mic (default)</option>
+      </select>
+      <button class="ctrl-btn" id="studentCamBtn" title="ඔබේ Camera on/off">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+      </button>
+      <!-- Only visible when THIS student has been made co-host by the host, AND
+           only clickable once the host has granted screen-share permission. -->
+      <button class="ctrl-btn hidden" id="coHostScreenBtn" title="Screen share on/off (Co-host)">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+      </button>
+      <span style="width:1px;align-self:stretch;background:var(--border);margin:4px 2px;"></span>
+      <button class="ctrl-btn" id="panelBtnChatS" data-panel="chat" title="Chat">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+        <span class="chat-unread-dot" style="display:none;"></span>
+      </button>
+      <button class="ctrl-btn" id="panelBtnPeopleS" data-panel="people" title="Participants">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      </button>
+      <button class="ctrl-btn" id="panelBtnPollS" data-panel="poll" title="Poll">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+      </button>
+    </div>
+    <div id="driveStatus" style="position:absolute;bottom:74px;left:50%;transform:translateX(-50%);
+      font-size:11px;color:var(--muted);background:rgba(0,0,0,.6);padding:4px 10px;border-radius:12px;display:none;z-index:5;"></div>
+
+    <!-- Floating popup (Zoom-style) - opened via the icon buttons in the controls bar.
+         Stays inside .stage so it's also reachable while in Full Screen. Adjusts its own
+         size/position to fit any device via CSS below. -->
+    <div id="floatingPanel" class="floating-panel hidden">
+      <div class="floating-panel-header">
+        <span id="floatingPanelTitle">Chat</span>
+        <span id="floatingPanelClose" class="floating-close" title="Close">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </span>
+      </div>
+      <div class="floating-panel-body">
+        <div class="tabpanel" id="panelChat">
+          <div id="chatMessages"></div>
+          <div id="chatInputRow">
+            <input type="text" id="chatInput" placeholder="Message එකක් ලියන්න..." maxlength="500" />
+            <button id="chatSendBtn">➤</button>
+          </div>
+          <div id="chatDisabledNote" class="hidden">Chat එක host විසින් disable කර ඇත</div>
+        </div>
+
+        <div class="tabpanel hidden" id="panelPeople">
+          <ul id="participantList"></ul>
+        </div>
+
+        <div class="tabpanel hidden" id="panelStudents" style="display:flex;flex-direction:column;">
+          <button class="btn" id="openGalleryBtn" style="margin:10px 10px 0;background:var(--panel2);
+            border:1px solid var(--border);color:var(--text);display:flex;align-items:center;justify-content:center;gap:8px;">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+            Student Gallery අලුත් Tab එකකින් Open කරන්න
+          </button>
+          <div id="studentsGrid" style="flex:1;"></div>
+          <div id="studentsEmpty">තවම students කිසිවෙක් mic/camera on කරලා නෑ</div>
+        </div>
+
+        <div class="tabpanel hidden" id="panelSettings">
+          <div class="hostTools" id="hostToolsBox">
+            <button class="btn" id="toggleChatBtn">Chat Disable කරන්න</button>
+            <button class="btn" id="muteAllBtn">🎤 සියලුම Students Mute කරන්න</button>
+            <button class="btn" id="disableAllCamBtn">📷 සියලුම Students Camera Disable කරන්න</button>
+          </div>
+        </div>
+
+        <div class="tabpanel hidden" id="panelPoll">
+          <!-- Host / Co-host only: create a new poll -->
+          <div id="pollCreateBox" class="hidden">
+            <label>Poll ප්‍රශ්නය</label>
+            <input type="text" id="pollQuestionInput" placeholder="උදා: 2 + 2 කීයද?" maxlength="300" />
+            <div id="pollOptionsWrap"></div>
+            <button class="btn" id="pollAddOptBtn" type="button">+ Option එකක් Add කරන්න</button>
+            <button class="btn" id="pollSendBtn" type="button">📊 Poll එක Students ලාට Send කරන්න</button>
+            <div id="pollCreateError" style="color:var(--danger);font-size:12px;margin-top:6px;min-height:14px;"></div>
+          </div>
+
+          <div id="pollLiveArea"></div>
+          <button class="btn hidden" id="pollEndBtn" type="button">⏹ Poll එක End කරන්න</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script>
+(function(){
+  const $ = (id) => document.getElementById(id);
+
+  // ---- Auto-fit the video stage to the stream's real shape (mobile) ----
+  // Phone cameras are usually portrait. Without this, a portrait stream
+  // shown inside a short, wide landscape box leaves big black bars top and
+  // bottom. Whenever the video's actual dimensions change (new track,
+  // camera switch, screen share on/off) we check its orientation and give
+  // it a taller box on mobile - same idea as Zoom's adaptive video area.
+  function updateStageOrientation(){
+    const v = $('remoteVideo');
+    const stage = document.querySelector('.stage');
+    if(!v || !stage || !v.videoWidth || !v.videoHeight) return;
+    stage.classList.toggle('portrait-video', v.videoHeight > v.videoWidth);
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    const v = $('remoteVideo');
+    if(v){
+      v.addEventListener('loadedmetadata', updateStageOrientation);
+      v.addEventListener('resize', updateStageOrientation); // fires when an active track's dimensions change
+    }
+  });
+
+  // ===================== GOOGLE DRIVE CONFIG =====================
+  // ⚠️ ඔබම Google Cloud Console එකෙන් ලබාගත් අගයන් මෙතන දාන්න:
+  //    1. https://console.cloud.google.com -> New Project
+  //    2. "Google Drive API" enable කරන්න
+  //    3. OAuth consent screen setup කරලා, "Web application" OAuth Client ID එකක් හදන්න
+  //       (Authorized JavaScript origin එකට ඔබේ site URL එක දාන්න)
+  //    4. පහළින් තියෙන GOOGLE_CLIENT_ID එක replace කරන්න
+  const GOOGLE_CLIENT_ID = 'YOUR_GOOGLE_OAUTH_CLIENT_ID.apps.googleusercontent.com';
+  const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+  let driveAccessToken = null;
+  let driveTokenClient = null;
+  let driveEnabled = false;
+  let driveRecorder = null;
+  let driveFolderId = null;
+  const DRIVE_CHUNK_MS = 30000; // upload a new segment every 30s ("real-time" auto-save)
+
+  // ---------- Landing state ----------
+  let role = 'student';
+  $('tabStudent').onclick = () => { role='student'; $('tabStudent').classList.add('active'); $('tabHost').classList.remove('active'); $('hostCodeWrap').classList.add('hidden'); $('meetingCodeWrap').classList.remove('hidden'); };
+  $('tabHost').onclick = () => { role='host'; $('tabHost').classList.add('active'); $('tabStudent').classList.remove('active'); $('hostCodeWrap').classList.remove('hidden'); $('meetingCodeWrap').classList.add('hidden'); };
+
+  $('joinBtn').onclick = () => {
+    const name = $('nameInput').value.trim();
+    if(!name){ $('landingError').textContent = 'කරුණාකර නමක් ලියන්න'; return; }
+    if(role === 'host'){
+      const code = $('codeInput').value;
+      if(!code){ $('landingError').textContent = 'Security code එක ලියන්න'; return; }
+      startApp('host', name, code, null, $('defaultMicChk').checked, $('defaultCamChk').checked);
+    } else {
+      const meetingCode = $('meetingCodeInput').value.trim().toUpperCase();
+      if(!meetingCode){ $('landingError').textContent = 'Meeting code එක ලියන්න'; return; }
+      startApp('student', name, null, meetingCode);
+    }
+  };
+
+  // ---------- SVG icon set (host controls / student tiles) ----------
+  const ICONS = {
+    mic: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>',
+    micOff: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v4a3 3 0 0 0 5 2.24"/><path d="M15 5.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 10v2a5 5 0 0 1-7.65 4.24"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>',
+    cam: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>',
+    camOff: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="1" y1="1" x2="23" y2="23"/><path d="M16 16v1a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h1"/><path d="M9.5 5H14a2 2 0 0 1 2 2v4.5"/><polygon points="23 7 16 12 23 17 23 7"/></svg>',
+    person: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
+    waiting: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+    resume: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>',
+    remove: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+    pin: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.686-6-10a6 6 0 0 1 12 0c0 4.314-6 10-6 10z"/><circle cx="12" cy="11" r="2"/></svg>',
+    gallery: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>',
+  };
+
+  // ---------- Globals ----------
+  let ws, myId, isHost = false, chatEnabled = true, myMeetingCode = '';
+  let localStream = null;      // host's camera/mic stream
+  let screenStream = null;     // host's screen-share stream
+  let usingScreen = false;
+  let micOn = true, camOn = true;
+  let mirrorOn = true;         // host can manually flip this anytime with the Mirror button
+
+  // ---- Audio mixing: mic + screen-share system/tab audio -> ONE track used for
+  //      both the live stream to students AND the final saved recording ----
+  let audioCtx = null;
+  let mixDest = null;          // MediaStreamAudioDestinationNode -> mixDest.stream has the single mixed audio track
+  let micGainNode = null, micSourceNode = null;
+  let screenGainNode = null, screenSourceNode = null;
+  const peerConnections = {};  // studentId -> RTCPeerConnection (host side, host->student stream)
+  let hostPC = null;           // student side: connection receiving host's stream
+
+  // ---- Student's own mic/cam (student -> host upstream) ----
+  let studentLocalStream = null;
+  let studentMicOn = true, studentCamOn = true;
+  let studentHasMic = true, studentHasCam = true; // whether permission was ever granted - track presence changes as mic/cam are toggled, so this is checked separately
+  let micLockedByHost = false, camLockedByHost = false;
+  let uploadPC = null;               // student side: connection sending own media to host
+  const studentUpstreamPCs = {};     // host side: studentId -> RTCPeerConnection (receiving student media)
+
+  // ---------- Co-host state ----------
+  // (student side) am I currently the co-host, and has the host allowed me to screen share?
+  let isCoHost = false;
+  let coHostScreenAllowed = false;
+  let coHostSharing = false;         // (student/co-host side) am I currently sending my screen to the host?
+  let coHostScreenStream = null;     // (co-host side) my own getDisplayMedia() stream
+  let coHostUploadPC = null;         // (co-host side) connection sending my screen to the host
+  let coHostScreenToggleBusy = false;
+  // (host side) who is currently the co-host, and did I grant them screen-share permission?
+  let myCoHostId = null;
+  let coHostScreenPermission = false;
+  let usingCoHostScreen = false;     // (host side) is the co-host's screen currently the main outgoing stream?
+  let coHostPC = null;               // (host side) connection receiving the co-host's screen
+  let coHostRemoteStream = null;
+  let coHostScreenGainNode = null, coHostScreenSourceNode = null;
+  const studentTiles = {};           // host side: studentId -> {wrap, video, nameEl, micIcon, camIcon, camOffOverlay}
+  let pinnedStudentId = null;        // host side: which student (if any) is shown in the main Stream player instead of the host
+  const studentAudioNodes = {};      // host side: studentId -> {sourceNode, gainNode, analyser, dataArr} (mixes their mic into everyone's audio + the recording)
+  const studentNames = {};            // host side: studentId -> name
+  const studentStatus = {};           // host side: studentId -> 'active' | 'waiting'
+  const studentForceState = {};      // host side: studentId -> {mic:bool, cam:bool} (last forced value host sent)
+  let studentDefaultMic = true, studentDefaultCam = true; // set by host at meeting creation, told to students on join
+  let hostName = 'Host'; // told to students on join / host-media-state, shown when host's camera is off
+
+  // Show/hide the "host's camera is off" overlay. Never show it while the
+  // host is screen-sharing, even if their camera happens to be off then.
+  function updateHostCamOffOverlay(camOn, screenOn){
+    const show = !camOn && !screenOn;
+    $('hostCamOffOverlay').classList.toggle('hidden', !show);
+    if(show) $('hostCamOffName').textContent = hostName || 'Host';
+  }
+
+  const RTC_CONFIG = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+
+  // Phones (esp. mid/low-end Android) crash Chrome's renderer ("Aw, Snap!")
+  // when a 720p/30fps canvas re-draw loop + WebRTC + AudioContext + screen
+  // capture all run at once - it simply runs out of memory. PCs have enough
+  // RAM/CPU headroom that this never shows up. We detect mobile and use much
+  // lighter recording/capture settings there to keep the tab alive.
+  const isMobile = /Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent) ||
+    (navigator.userAgentData && navigator.userAgentData.mobile);
+
+  // ---- Detect whether this device actually has more than one camera ----
+  // (e.g. phone/tablet with front + back cam). PCs/laptops with a single
+  // webcam, or any device that only exposes one camera, should NEVER see
+  // the front/back switch button - it would just error out if tapped.
+  // enumerateDevices() works even before permission is granted (labels are
+  // blank, but the count of videoinput entries is still accurate on all
+  // modern browsers), so we can decide this up-front.
+  let hasMultipleCameras = false;
+  async function detectMultipleCameras(){
+    try{
+      if(!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return false;
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      return devices.filter(d => d.kind === 'videoinput').length > 1;
+    }catch(e){ return false; }
+  }
+  detectMultipleCameras().then(v => { hasMultipleCameras = v; });
+  // Some browsers only reveal the full device list (and correct count)
+  // after the first getUserMedia() permission grant - re-check then too.
+  async function refreshCameraCount(){
+    hasMultipleCameras = await detectMultipleCameras();
+    $('switchCamBtn').classList.toggle('hidden', !(isHost && isMobile && hasMultipleCameras));
+  }
+
+  // ---- Mic source picker (device mic vs headset/handsfree/bluetooth mic) ----
+  // Some PCs/phones have a broken or missing built-in mic, or the browser
+  // just doesn't pick the headset by default. This lets the user explicitly
+  // choose which mic input to use - independent of "off" meaning muted.
+  // Choosing "Device Mic (default)" always falls back to whatever the OS/
+  // browser considers the default input device.
+  async function listMicOptions(){
+    try{
+      if(!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return [];
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      return devices.filter(d => d.kind === 'audioinput');
+    }catch(e){ return []; }
+  }
+
+  function populateMicSelect(selectEl, devices, selectedId){
+    if(!selectEl) return;
+    const prevValue = selectedId != null ? selectedId : selectEl.value;
+    selectEl.innerHTML = '<option value="">📱 Device Mic (default)</option>';
+    devices.forEach((d, i) => {
+      const opt = document.createElement('option');
+      opt.value = d.deviceId;
+      // Bluetooth/headset devices usually have "headset", "headphone", "bluetooth",
+      // "airpods" etc in their label - flag them with a 🎧 icon so they're easy to spot.
+      const isHeadsetLike = /headset|headphone|bluetooth|airpod|earbud|handsfree/i.test(d.label);
+      opt.textContent = (isHeadsetLike ? '🎧 ' : '🎤 ') + (d.label || `Mic ${i + 1}`);
+      selectEl.appendChild(opt);
+    });
+    if(prevValue && [...selectEl.options].some(o => o.value === prevValue)){
+      selectEl.value = prevValue;
+    }
+  }
+
+  async function refreshMicOptions(selectEl, selectedId){
+    const devices = await listMicOptions();
+    populateMicSelect(selectEl, devices, selectedId);
+  }
+
+  // Requests a fresh audio-only track from a specific device (or the
+  // default device when deviceId is falsy).
+  async function getMicTrack(deviceId){
+    const constraints = { audio: deviceId ? { deviceId: { exact: deviceId } } : true, video: false };
+    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    return stream.getAudioTracks()[0] || null;
+  }
+
+  // Keep the dropdown list fresh if a bluetooth headset connects/disconnects mid-call
+  if(navigator.mediaDevices && navigator.mediaDevices.addEventListener){
+    navigator.mediaDevices.addEventListener('devicechange', () => {
+      refreshMicOptions($('micSourceSelect'), $('micSourceSelect') ? $('micSourceSelect').value : '');
+      refreshMicOptions($('studentMicSourceSelect'), $('studentMicSourceSelect') ? $('studentMicSourceSelect').value : '');
+    });
+  }
+  const REC_WIDTH = isMobile ? 640 : 1280;
+  const REC_HEIGHT = isMobile ? 360 : 720;
+  const REC_FPS = isMobile ? 15 : 30;
+  // Without an explicit bitrate, MediaRecorder picks its own (browser-default)
+  // encoding rate, which for VP8 at 720p/30fps can run several Mbps - a
+  // 2-minute meeting ending up as a huge file. Capping it here keeps file
+  // size sane while still looking fine for a screen/webcam class recording.
+  const REC_VIDEO_BITRATE = isMobile ? 500000 : 900000;  // ~0.5 / 0.9 Mbps
+  const REC_AUDIO_BITRATE = 64000;                       // 64 kbps (speech-quality mono/stereo)
+  const CAM_CONSTRAINTS = isMobile
+    ? { video: { width:{ ideal:640 }, height:{ ideal:360 }, frameRate:{ ideal:15, max:24 } }, audio:true }
+    : { video:true, audio:true };
+
+  // ---- Auto-reconnect state ----
+  // Tab switch/minimize/brief network drop shouldn't kill the whole session.
+  // We remember enough to either (host) resume the SAME meeting code via
+  // 'rejoin-host', or (student) simply rejoin the same meeting code fresh.
+  // A persistent, per-browser token stored in localStorage. It survives page
+  // reloads/rejoins, so if a host removes ("kick") this student, the server
+  // can recognize the same browser trying to rejoin with the same meeting
+  // code (even under a different name) and block it.
+  function getClientToken(){
+    try{
+      let t = localStorage.getItem('streamClientToken');
+      if(!t){
+        t = 'c' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+        localStorage.setItem('streamClientToken', t);
+      }
+      return t;
+    }catch(e){
+      // localStorage unavailable (private mode etc.) - fall back to a
+      // per-session-only token; ban will still work for this tab's lifetime.
+      if(!window.__streamClientTokenFallback){
+        window.__streamClientTokenFallback = 'c' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+      }
+      return window.__streamClientTokenFallback;
+    }
+  }
+
+  let sessionInfo = null;        // { role, name, code, meetingCode, hostSecret }
+  let intentionalClose = false;  // true only for endBtn / kicked / host-error etc.
+  let reconnectTimer = null;
+  let reconnectDelay = 1000;     // grows up to 5s, resets on successful join
+
+  function startApp(r, name, code, meetingCode, defaultMic, defaultCam){
+    role = r; isHost = (r === 'host');
+    $('landing').style.display = 'none';
+    $('app').classList.add('live');
+    $('hostControls').style.display = isHost ? 'flex' : 'none';
+    $('switchCamBtn').classList.toggle('hidden', !(isHost && isMobile && hasMultipleCameras));
+    $('studentControls').classList.toggle('hidden', isHost);
+    $('hostToolsBox').style.display = isHost ? 'block' : 'none';
+    $('panelBtnStudents').classList.toggle('hidden', !isHost);
+    $('panelBtnSettings').classList.toggle('hidden', !isHost);
+    updatePollControlsVisibility();
+    renderStudentPollArea();
+
+    requestWakeLock();
+
+    sessionInfo = { role: r, name, code, meetingCode, defaultMic, defaultCam };
+    intentionalClose = false;
+    connectWS();
+  }
+
+  function connectWS(){
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    ws = new WebSocket(`${proto}://${location.host}`);
+
+    ws.onopen = () => {
+      if(isHost && sessionInfo.hostSecret && sessionInfo.myMeetingCode){
+        // We already ran once before as host on this meeting - try to RESUME
+        // it instead of creating a brand-new meeting/code.
+        ws.send(JSON.stringify({
+          type:'rejoin-host', meetingCode: sessionInfo.myMeetingCode,
+          hostSecret: sessionInfo.hostSecret, name: sessionInfo.name,
+        }));
+      } else {
+        ws.send(JSON.stringify({
+          type:'join', role: sessionInfo.role, name: sessionInfo.name,
+          code: sessionInfo.code, meetingCode: sessionInfo.meetingCode,
+          studentDefaultMic: sessionInfo.defaultMic !== false,
+          studentDefaultCam: sessionInfo.defaultCam !== false,
+          clientToken: getClientToken(),
+        }));
+      }
+    };
+    ws.onmessage = (ev) => handleMessage(JSON.parse(ev.data));
+    ws.onclose = () => {
+      setStatus(false);
+      if(intentionalClose) return;
+      releaseWakeLock();
+      if(uploadPC){ try{ uploadPC.close(); }catch(e){} uploadPC = null; }
+      // Keep localStream/screenStream/recording running as-is - only the
+      // signaling socket dropped. Try to reconnect automatically.
+      scheduleReconnect();
+    };
+    ws.onerror = () => { try{ ws.close(); }catch(e){} };
+  }
+
+  function scheduleReconnect(immediate){
+    if(intentionalClose || !sessionInfo) return;
+    if(reconnectTimer) clearTimeout(reconnectTimer);
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      if(!intentionalClose) connectWS();
+    }, immediate ? 0 : reconnectDelay);
+    reconnectDelay = Math.min(reconnectDelay * 1.5, 5000);
+  }
+
+  function setStatus(online, hostLabel){
+    const badge = $('statusBadge');
+    if(online){
+      badge.textContent = hostLabel ? 'LIVE 🔴' : 'LIVE 🔴';
+      badge.classList.remove('offline');
+    } else {
+      badge.textContent = 'Offline';
+      badge.classList.add('offline');
+    }
+  }
+
+  async function handleMessage(msg){
+    switch(msg.type){
+      case 'joined':
+        myId = msg.id;
+        chatEnabled = msg.chatEnabled;
+        myMeetingCode = msg.meetingCode || '';
+        updateChatUI();
+        if(myMeetingCode) $('shareLink').textContent = '🔗 ' + myMeetingCode;
+        // Reconnect succeeded - reset backoff and remember what we need to
+        // resume this SAME session again next time (no reload needed).
+        reconnectDelay = 1000;
+        if(sessionInfo){
+          sessionInfo.myMeetingCode = myMeetingCode;
+          if(msg.hostSecret) sessionInfo.hostSecret = msg.hostSecret;
+        }
+        if(isHost){
+          if(msg.resumed){
+            // We already had localStream/recording running from before - don't
+            // touch those. Just re-establish WebRTC to every student still in
+            // the room (their old peer connections died with the socket).
+            Object.keys(peerConnections).forEach(sid => { try{ peerConnections[sid].close(); }catch(e){} });
+            for (const k in peerConnections) delete peerConnections[k];
+            setStatus(true, true);
+            $('placeholder').classList.add('hidden');
+            (msg.studentIds || []).forEach(sid => createOfferForStudent(sid));
+          } else {
+            await startHostMedia();
+            setStatus(true, true);
+            $('placeholder').classList.add('hidden');
+          }
+        } else {
+          setStatus(!!msg.hostOnline);
+          studentDefaultMic = msg.studentDefaultMic !== false;
+          studentDefaultCam = msg.studentDefaultCam !== false;
+          hostName = msg.hostName || 'Host';
+          updateHostCamOffOverlay(msg.hostCamOn !== false, !!msg.hostScreenOn);
+          if(!msg.hostOnline) $('placeholder').textContent = 'Host තවම stream පටන් ගත්තේ නැහැ...';
+          // Reconnecting student: don't re-request camera/mic if we already have it.
+          if(!studentLocalStream) await startStudentMedia();
+        }
+        break;
+
+      // ----- Host briefly dropped (tab minimized/backgrounded, network blip) -
+      //       server is holding the meeting open for a grace period while it
+      //       tries to reconnect. Show a soft "reconnecting" state, not a hard
+      //       "meeting over" message. -----
+      case 'host-reconnecting':
+        if(!isHost) setStatus(false);
+        break;
+      case 'host-reconnected':
+        if(!isHost){
+          setStatus(true);
+          if(msg.hostName) hostName = msg.hostName;
+        }
+        break;
+
+      case 'host-error':
+      case 'join-error':
+        intentionalClose = true;
+        alert(msg.message);
+        location.reload();
+        break;
+
+      // ----- Host side: a new student connected, create an offer for them -----
+      case 'new-student':
+        studentNames[msg.id] = msg.name;
+        if(isHost) await createOfferForStudent(msg.id);
+        break;
+
+      case 'student-left':
+        if(isHost && peerConnections[msg.id]){
+          peerConnections[msg.id].close();
+          delete peerConnections[msg.id];
+        }
+        if(isHost) removeStudentTile(msg.id);
+        break;
+
+      // ----- Student side -----
+      case 'offer':
+        if(msg.kind === 'upstream'){
+          if(isHost) await handleUpstreamOfferFromStudent(msg);
+        } else if(msg.kind === 'cohost-screen'){
+          if(isHost) await handleCoHostScreenOffer(msg);
+        } else if(!isHost){
+          await handleOfferFromHost(msg);
+        }
+        break;
+      case 'answer':
+        if(msg.kind === 'upstream'){
+          if(!isHost && uploadPC) await uploadPC.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+        } else if(msg.kind === 'cohost-screen'){
+          if(!isHost && coHostUploadPC) await coHostUploadPC.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+        } else if(isHost && peerConnections[msg.from]){
+          await peerConnections[msg.from].setRemoteDescription(new RTCSessionDescription(msg.sdp));
+        }
+        break;
+      case 'ice':
+        try{
+          if(msg.kind === 'upstream'){
+            if(isHost && studentUpstreamPCs[msg.from]) await studentUpstreamPCs[msg.from].addIceCandidate(msg.candidate);
+            else if(!isHost && uploadPC) await uploadPC.addIceCandidate(msg.candidate);
+          } else if(msg.kind === 'cohost-screen'){
+            if(isHost && coHostPC) await coHostPC.addIceCandidate(msg.candidate);
+            else if(!isHost && coHostUploadPC) await coHostUploadPC.addIceCandidate(msg.candidate);
+          } else {
+            if(isHost && peerConnections[msg.from]) await peerConnections[msg.from].addIceCandidate(msg.candidate);
+            else if(!isHost && hostPC) await hostPC.addIceCandidate(msg.candidate);
+          }
+        }catch(e){ console.warn('ICE error', e); }
+        break;
+
+      // ----- Co-host side: host promoted/demoted me -----
+      case 'cohost-status':
+        isCoHost = !!msg.value;
+        if(!isCoHost) stopCoHostScreenShare();
+        updatePollControlsVisibility();
+        updateStudentControlUI();
+        break;
+
+      // ----- Co-host side: host allowed/disallowed me to screen share -----
+      case 'cohost-screen-permission':
+        coHostScreenAllowed = !!msg.value;
+        if(!coHostScreenAllowed) stopCoHostScreenShare();
+        updateStudentControlUI();
+        break;
+
+      // ----- Host side: tried to grant permission but host's own camera is still on -----
+      case 'cohost-permission-denied':
+        if(isHost) alert(msg.message);
+        break;
+
+      // ----- Host side: the co-host's screen share ended (they stopped it, or lost connection) -----
+      case 'cohost-screen-ended':
+        if(isHost) await endCoHostScreenRelay();
+        break;
+
+      // ----- Host side: the co-host left the meeting entirely -----
+      case 'cohost-ended':
+        myCoHostId = null;
+        coHostScreenPermission = false;
+        if(isHost && usingCoHostScreen) await endCoHostScreenRelay();
+        break;
+
+      case 'host-left':
+        intentionalClose = true; // meeting genuinely ended - stop trying to reconnect
+        setStatus(false);
+        $('remoteVideo').srcObject = null;
+        $('placeholder').classList.remove('hidden');
+        $('placeholder').textContent = 'Host stream එක නවත්තුවා.';
+        break;
+
+      case 'host-media-state':
+        if(!isHost) updateHostCamOffOverlay(!!msg.cam, !!msg.screen);
+        break;
+
+      // ----- Student side: host put us in / released us from the Waiting Room -----
+      case 'waiting-room':
+        if(!isHost) applyWaitingRoom(!!msg.value);
+        break;
+
+      // ----- Student side: host removed us from the meeting -----
+      case 'kicked':
+        intentionalClose = true;
+        alert('Host විසින් ඔබව මේ meeting එකෙන් remove කර ඇත.');
+        location.reload();
+        break;
+
+      // ----- Host side: a student's mic/cam state changed -----
+      case 'student-media-state':
+        if(isHost) updateStudentTileStatus(msg.id, msg.mic, msg.cam);
+        break;
+
+      // ----- Student side: host forced our mic or cam on/off -----
+      case 'force-media':
+        if(!isHost) applyForceMedia(msg.field, msg.value);
+        break;
+
+      case 'chat':
+        addChatMessage(msg);
+        break;
+      case 'system':
+        addSystemMessage(msg.text);
+        break;
+      case 'chat-state':
+        chatEnabled = msg.enabled;
+        updateChatUI();
+        break;
+      case 'participants':
+        msg.list.forEach(p => {
+          studentNames[p.id] = p.name;
+          studentStatus[p.id] = p.status || 'active';
+          updateTileWaitingVisual(p.id);
+        });
+        if(isHost){
+          myCoHostId = msg.coHostId || null;
+          coHostScreenPermission = !!msg.coHostScreenAllowed;
+        }
+        renderParticipants(msg.list);
+        break;
+
+      // ---- Poll: a new poll was created (or we just joined and one was already active) ----
+      case 'poll-new':
+        currentPollId = msg.pollId;
+        hasAnsweredCurrentPoll = false;
+        myPollAnswerIdx = null;
+        updatePollControlsVisibility();
+        if(!canManagePoll()){
+          showStudentPollOptions(msg.question, msg.options, !!msg.open);
+          openFloatingPanel('poll');
+        }
+        break;
+
+      // ---- Poll: server's response to OUR submitted answer (also re-sent if we try to answer twice) ----
+      case 'poll-result-you':
+        currentPollId = msg.pollId;
+        showStudentPollResult(msg, false);
+        break;
+
+      // ---- Poll: host/co-host ended the poll - final results for everyone ----
+      case 'poll-ended':
+        currentPollId = msg.pollId;
+        showStudentPollResult({ ...msg, yourAnswer: myPollAnswerIdx }, true);
+        break;
+
+      // ---- Poll: live tally, sent only to the host and the current co-host ----
+      case 'poll-state':
+        currentPollId = msg.pollId;
+        updatePollControlsVisibility();
+        renderControllerPollLive(msg);
+        break;
+    }
+  }
+
+  // ===================== HOST: media + peer connections =====================
+  async function startHostMedia(){
+    try{
+      localStream = await navigator.mediaDevices.getUserMedia(CAM_CONSTRAINTS);
+    }catch(e){
+      alert('Camera/Mic access දෙන්න. Error: ' + e.message);
+      localStream = new MediaStream();
+    }
+    setupAudioMixer();
+    setRemoteVideoSrc(localStream); // host previews own camera
+    $('remoteVideo').muted = true;
+    mirrorOn = true;
+    applyMirror();
+    if(isHost && isMobile) refreshCameraCount(); // labels/count are more reliable once permission is granted
+    refreshMicOptions($('micSourceSelect'), '');
+    startSessionRecording(); // mulu stream ekama background ekedi record wenna patan ganiy
+
+    // Join with mic + camera OFF by default (Zoom-style) - host turns them
+    // on manually with the mic/cam buttons whenever they're ready.
+    applyInitialHostMediaOff();
+  }
+
+  // Puts a freshly-acquired localStream into the "mic off, camera off" state
+  // right away - same mechanics as the manual mic/cam OFF buttons (stops the
+  // real hardware tracks, feeds a blank frame for video) so students/recording
+  // see the same "off" state from the very first frame.
+  function applyInitialHostMediaOff(){
+    micOn = false;
+    const audioTrack = localStream.getAudioTracks()[0];
+    if(micSourceNode){ try{ micSourceNode.disconnect(); }catch(e){} micSourceNode = null; }
+    if(audioTrack){ localStream.removeTrack(audioTrack); audioTrack.stop(); }
+    $('micBtn').classList.add('off');
+
+    camOn = false;
+    const videoTrack = localStream.getVideoTracks()[0];
+    const blankTrack = getBlankVideoTrack();
+    if(videoTrack){ localStream.removeTrack(videoTrack); videoTrack.stop(); }
+    localStream.addTrack(blankTrack);
+    if(!usingScreen && !usingCoHostScreen) setRemoteVideoSrc(localStream);
+    $('camBtn').classList.add('off');
+
+    if(ws && ws.readyState === ws.OPEN){
+      ws.send(JSON.stringify({ type:'host-media-state', mic: micOn, cam: camOn, screen: usingScreen }));
+    }
+  }
+
+  // Swaps which physical mic feeds the host's outgoing audio (mic mute
+  // state, screen-share audio mixing etc all keep working unchanged,
+  // since only the raw input source changes - the mixed OUTPUT track
+  // sent to students/recording never has to be replaced).
+  $('micSourceSelect').onchange = async () => {
+    const deviceId = $('micSourceSelect').value;
+    try{
+      const newTrack = await getMicTrack(deviceId);
+      if(!newTrack){ alert('ඒ mic එකට access ගන්න බැරි උනා.'); return; }
+      newTrack.enabled = micOn;
+
+      const oldTrack = localStream.getAudioTracks()[0];
+      if(micSourceNode){ try{ micSourceNode.disconnect(); }catch(e){} }
+      if(oldTrack){ localStream.removeTrack(oldTrack); oldTrack.stop(); }
+      localStream.addTrack(newTrack);
+
+      micSourceNode = audioCtx.createMediaStreamSource(new MediaStream([newTrack]));
+      micSourceNode.connect(micGainNode).connect(mixDest);
+      // mixDest's outgoing track itself never changes, so no replaceOutgoingTrack call needed -
+      // students and the recording just start hearing the new mic automatically.
+    }catch(e){
+      console.error('Mic source switch failed', e);
+      alert('Mic source එක මාරු කරන්න බැරි උනා: ' + e.message);
+    }
+  };
+
+  // One mixed audio track (mic + optional screen-share system audio) feeds BOTH
+  // the live WebRTC stream to students AND the final saved recording, so nothing
+  // has to be manually re-mixed later - whatever the host hears is what's saved.
+  function setupAudioMixer(){
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    mixDest = audioCtx.createMediaStreamDestination();
+    micGainNode = audioCtx.createGain();
+    micGainNode.gain.value = 1;
+    const micAudioTrack = localStream.getAudioTracks()[0];
+    if(micAudioTrack){
+      micSourceNode = audioCtx.createMediaStreamSource(new MediaStream([micAudioTrack]));
+      micSourceNode.connect(micGainNode).connect(mixDest);
+    }
+  }
+
+  function mixedAudioTrack(){
+    return mixDest ? mixDest.stream.getAudioTracks()[0] : null;
+  }
+
+  // Connects/disconnects the screen-share tab/system audio into the same mixer
+  function connectScreenAudio(screenAudioTrack){
+    disconnectScreenAudio();
+    if(!screenAudioTrack || !audioCtx) return;
+    screenGainNode = audioCtx.createGain();
+    screenGainNode.gain.value = 1;
+    screenSourceNode = audioCtx.createMediaStreamSource(new MediaStream([screenAudioTrack]));
+    screenSourceNode.connect(screenGainNode).connect(mixDest);
+    refreshOutgoingAudioForStudents();
+  }
+
+  function disconnectScreenAudio(){
+    if(screenSourceNode){ try{ screenSourceNode.disconnect(); }catch(e){} screenSourceNode = null; }
+    if(screenGainNode){ try{ screenGainNode.disconnect(); }catch(e){} screenGainNode = null; }
+  }
+
+  // ===================== HOST: mix each student's mic into everyone's audio =====================
+  // Same pattern as screen-share audio above: tap into the ONE shared mixer
+  // (mixDest) that already feeds every student's downstream connection AND
+  // the recording - so a talking student is instantly heard by the whole
+  // class and captured in the saved file, with no extra signaling needed.
+  function connectStudentAudioToMixer(studentId, track){
+    disconnectStudentAudioFromMixer(studentId);
+    if(!track || !audioCtx || !mixDest) return;
+    const gainNode = audioCtx.createGain();
+    gainNode.gain.value = 1;
+    const sourceNode = audioCtx.createMediaStreamSource(new MediaStream([track]));
+    sourceNode.connect(gainNode).connect(mixDest);
+
+    // A small analyser tapped off the same source (doesn't touch the mixed
+    // output) - used only to detect "is this student currently talking" so
+    // we can show the yellow active-speaker ring in the gallery.
+    const analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 512;
+    analyser.smoothingTimeConstant = 0.6;
+    sourceNode.connect(analyser);
+
+    studentAudioNodes[studentId] = {
+      sourceNode, gainNode, analyser,
+      dataArr: new Uint8Array(analyser.fftSize),
+    };
+    refreshOutgoingAudioForStudents();
+    startSpeakingDetectionLoop();
+  }
+
+  function disconnectStudentAudioFromMixer(studentId){
+    const n = studentAudioNodes[studentId];
+    if(n){
+      try{ n.sourceNode.disconnect(); }catch(e){}
+      try{ n.gainNode.disconnect(); }catch(e){}
+      try{ n.analyser.disconnect(); }catch(e){}
+      delete studentAudioNodes[studentId];
+    }
+    setSpeakingIndicator(studentId, false);
+  }
+
+  // One shared loop (not one per student) checks every connected student's
+  // analyser and toggles the yellow "speaking" ring - cheap enough to just
+  // keep running for the life of the meeting once at least one student has
+  // sent audio.
+  let speakingLoopRunning = false;
+  const SPEAKING_THRESHOLD = 14; // amplitude deviation from silence (0-128 scale); tuned to ignore mic hiss
+  function startSpeakingDetectionLoop(){
+    if(speakingLoopRunning) return;
+    speakingLoopRunning = true;
+    const tick = () => {
+      if(!isHost){ speakingLoopRunning = false; return; }
+      Object.keys(studentAudioNodes).forEach((studentId) => {
+        const n = studentAudioNodes[studentId];
+        if(!n) return;
+        n.analyser.getByteTimeDomainData(n.dataArr);
+        let maxDev = 0;
+        for(let i = 0; i < n.dataArr.length; i++){
+          const dev = Math.abs(n.dataArr[i] - 128);
+          if(dev > maxDev) maxDev = dev;
+        }
+        setSpeakingIndicator(studentId, maxDev > SPEAKING_THRESHOLD);
+      });
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+
+  function setSpeakingIndicator(studentId, speaking){
+    const tile = studentTiles[studentId];
+    if(tile) tile.wrap.classList.toggle('speaking', speaking);
+    if(galleryWin && !galleryWin.closed && galleryWin.galleryAPI && galleryWin.galleryAPI.setSpeaking){
+      galleryWin.galleryAPI.setSpeaking(studentId, speaking);
+    }
+  }
+
+  function applyMirror(){
+    $('remoteVideo').classList.toggle('mirrored', mirrorOn);
+  }
+
+  $('mirrorBtn').onclick = () => {
+    mirrorOn = !mirrorOn;
+    applyMirror();
+    $('mirrorBtn').classList.toggle('on-highlight', mirrorOn);
+  };
+
+  function currentOutgoingStream(){
+    if(pinnedStudentId && studentTiles[pinnedStudentId] && studentTiles[pinnedStudentId].vid.srcObject){
+      return studentTiles[pinnedStudentId].vid.srcObject;
+    }
+    if(usingCoHostScreen && coHostRemoteStream) return coHostRemoteStream;
+    return usingScreen ? screenStream : localStream;
+  }
+
+  // Chrome's Opus encoder can enable DTX (discontinuous transmission) on an
+  // outgoing audio track, which stops sending RTP packets whenever it decides
+  // the signal is "silence" based on voice-activity detection. Screen/system
+  // audio (music, video, etc) doesn't look like speech, and if the host isn't
+  // ALSO talking at the same time (which is exactly what happens while a
+  // co-host is presenting), the encoder can decide the whole mixed track is
+  // silence and stop sending it to students - even though the exact same
+  // track is captured perfectly fine by the local recording, since
+  // MediaRecorder doesn't apply this voice-activity gating. Forcing
+  // usedtx=0 in the SDP makes sure real audio always actually gets sent.
+  function disableOpusDtx(sdp){
+    const opusPts = [];
+    const rtpmapRe = /a=rtpmap:(\d+) opus\/48000(?:\/\d+)?/g;
+    let m;
+    while((m = rtpmapRe.exec(sdp))){ opusPts.push(m[1]); }
+    if(opusPts.length === 0) return sdp;
+
+    let out = sdp;
+    opusPts.forEach((pt) => {
+      const fmtpRe = new RegExp('a=fmtp:' + pt + ' ([^\\r\\n]*)(\\r?\\n)');
+      if(fmtpRe.test(out)){
+        out = out.replace(fmtpRe, (full, params, eol) => {
+          const newParams = /usedtx=/.test(params)
+            ? params.replace(/usedtx=\d/, 'usedtx=0')
+            : params + ';usedtx=0';
+          return 'a=fmtp:' + pt + ' ' + newParams + eol;
+        });
+      } else {
+        const rtpmapLineRe = new RegExp('(a=rtpmap:' + pt + ' opus/48000(?:/\\d+)?\\r?\\n)');
+        out = out.replace(rtpmapLineRe, '$1a=fmtp:' + pt + ' usedtx=0\r\n');
+      }
+    });
+    return out;
+  }
+
+  async function createOfferForStudent(studentId){
+    const pc = new RTCPeerConnection(RTC_CONFIG);
+    peerConnections[studentId] = pc;
+
+    const videoTrack = currentOutgoingStream().getVideoTracks()[0];
+    if(videoTrack) pc.addTrack(videoTrack, currentOutgoingStream());
+    const audTrack = mixedAudioTrack();
+    if(audTrack) pc.addTrack(audTrack, mixDest.stream);
+
+    pc.onicecandidate = (e) => {
+      if(e.candidate) ws.send(JSON.stringify({ type:'ice', to: studentId, candidate: e.candidate }));
+    };
+
+    const offer = await pc.createOffer();
+    offer.sdp = disableOpusDtx(offer.sdp);
+    await pc.setLocalDescription(offer);
+    ws.send(JSON.stringify({ type:'offer', to: studentId, sdp: offer }));
+  }
+
+  // Replace outgoing video track on all peer connections (for screen share toggle)
+  async function replaceOutgoingTrack(kind, newTrack){
+    if(!newTrack) return;
+    const jobs = Object.entries(peerConnections).map(async ([studentId, pc]) => {
+      const sender = pc.getSenders().find(s => s.track && s.track.kind === kind);
+      try{
+        if(sender){
+          await sender.replaceTrack(newTrack);
+        } else {
+          // Sender ekak nathnam (rare edge case), track eka aluthin add karala
+          // student ekata renegotiate karanna one - full offer ekak ayeth yawanawa
+          pc.addTrack(newTrack, currentOutgoingStream());
+          const offer = await pc.createOffer();
+          offer.sdp = disableOpusDtx(offer.sdp);
+          await pc.setLocalDescription(offer);
+          ws.send(JSON.stringify({ type:'offer', to: studentId, sdp: offer }));
+        }
+      }catch(e){
+        console.warn(`Track replace failed for student ${studentId}, retrying via renegotiation`, e);
+        try{
+          const offer = await pc.createOffer({ iceRestart:true });
+          offer.sdp = disableOpusDtx(offer.sdp);
+          await pc.setLocalDescription(offer);
+          ws.send(JSON.stringify({ type:'offer', to: studentId, sdp: offer }));
+        }catch(e2){
+          console.error(`Renegotiation also failed for student ${studentId}`, e2);
+        }
+      }
+    });
+    await Promise.all(jobs);
+  }
+
+  // ===================== STUDENT: receive stream =====================
+  let hostRemoteStream = null; // accumulates BOTH host video track and mixed-audio track (they arrive as 2 separate sender streams)
+
+  async function handleOfferFromHost(msg){
+    // Meka aluth join ekakda, nathnam existing connection ekaka renegotiation ekakda kiyala check karanawa.
+    // Renegotiation ekak nam (host screen share toggle wagේ dේ), pahu tibba pc eka reuse karanawa —
+    // ayeth aluthin hadoth, connection eka break wenawa.
+    if(!hostPC){
+      hostPC = new RTCPeerConnection(RTC_CONFIG);
+      hostRemoteStream = new MediaStream();
+      const rv = $('remoteVideo');
+      rv.srcObject = hostRemoteStream;
+      hostPC.ontrack = (e) => {
+        // Host sends video track and (mixed mic+screen) audio track as 2 separate
+        // sender streams, so we add each incoming track into ONE local stream here
+        // instead of replacing srcObject (which was dropping whichever track lost the race).
+        const already = hostRemoteStream.getTracks().some(t => t.id === e.track.id);
+        if(!already) hostRemoteStream.addTrack(e.track);
+        rv.muted = true; // autoplay ekata anthima try ekak, ithin unmute karanawa
+        rv.play().then(() => { rv.muted = false; }).catch(() => { rv.play().catch(()=>{}); });
+        $('placeholder').classList.add('hidden');
+        setStatus(true);
+      };
+      hostPC.onicecandidate = (e) => {
+        if(e.candidate) ws.send(JSON.stringify({ type:'ice', to: msg.from, candidate: e.candidate }));
+      };
+    }
+    await hostPC.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+    const answer = await hostPC.createAnswer();
+    await hostPC.setLocalDescription(answer);
+    ws.send(JSON.stringify({ type:'answer', to: msg.from, sdp: answer }));
+  }
+
+  // ===================== STUDENT: own mic/cam -> sent up to host =====================
+  async function startStudentMedia(){
+    try{
+      studentLocalStream = await navigator.mediaDevices.getUserMedia({ audio:true, video:true });
+    }catch(e){
+      // Permission denied hari, device ekaka camera/mic නැති නම් - mic/cam ekak nathuwa continue karanawa
+      studentLocalStream = new MediaStream();
+    }
+    studentMicOn = studentDefaultMic && studentLocalStream.getAudioTracks().length > 0;
+    studentCamOn = studentDefaultCam && studentLocalStream.getVideoTracks().length > 0;
+    studentHasMic = studentLocalStream.getAudioTracks().length > 0;
+    studentHasCam = studentLocalStream.getVideoTracks().length > 0;
+    // If the default is "off", actually stop the track right away instead of
+    // just disabling it, so the device's mic/camera indicator doesn't stay
+    // lit from the very start of the session.
+    if(!studentMicOn){
+      const t = studentLocalStream.getAudioTracks()[0];
+      if(t){ studentLocalStream.removeTrack(t); t.stop(); }
+    }
+    if(!studentCamOn){
+      const t = studentLocalStream.getVideoTracks()[0];
+      if(t){ studentLocalStream.removeTrack(t); t.stop(); }
+      studentLocalStream.addTrack(getBlankVideoTrack());
+    }
+    if(studentLocalStream.getVideoTracks().length){
+      $('selfView').srcObject = studentLocalStream;
+      $('selfView').play().catch(()=>{});
+    }
+    updateStudentControlUI();
+    refreshMicOptions($('studentMicSourceSelect'), '');
+    startUploadToHost();
+  }
+
+  function startUploadToHost(){
+    if(!studentLocalStream || studentLocalStream.getTracks().length === 0) return;
+    uploadPC = new RTCPeerConnection(RTC_CONFIG);
+    studentLocalStream.getTracks().forEach(track => uploadPC.addTrack(track, studentLocalStream));
+    uploadPC.onicecandidate = (e) => {
+      if(e.candidate) ws.send(JSON.stringify({ type:'ice', kind:'upstream', to:'host', candidate: e.candidate }));
+    };
+    uploadPC.createOffer().then(async (offer) => {
+      await uploadPC.setLocalDescription(offer);
+      ws.send(JSON.stringify({ type:'offer', kind:'upstream', to:'host', sdp: offer }));
+      sendStudentMediaState();
+    }).catch(e => console.warn('Upstream offer failed', e));
+  }
+
+  function sendStudentMediaState(){
+    ws.send(JSON.stringify({ type:'student-media-state', mic: studentMicOn, cam: studentCamOn }));
+  }
+
+  function updateStudentControlUI(){
+    $('studentMicBtn').classList.toggle('off', !studentMicOn);
+    $('studentMicBtn').classList.toggle('locked', micLockedByHost);
+    $('studentMicBtn').title = micLockedByHost ? 'Host විසින් ඔබේ mic එක lock කර ඇත' : 'ඔබේ Mic on/off';
+    $('studentMicSourceSelect').disabled = micLockedByHost;
+    $('studentCamBtn').classList.toggle('off', !studentCamOn);
+    $('studentCamBtn').classList.toggle('locked', camLockedByHost);
+    $('studentCamBtn').title = camLockedByHost ? 'Host විසින් ඔබේ camera එක lock කර ඇත' : 'ඔබේ Camera on/off';
+    $('selfViewWrap').classList.toggle('hidden', !isHost && !studentCamOn);
+
+    // Co-host screen share button: only visible once THIS student has been
+    // made co-host, and only clickable once the host has granted permission.
+    $('coHostScreenBtn').classList.toggle('hidden', !isCoHost);
+    $('coHostScreenBtn').classList.toggle('locked', isCoHost && !coHostScreenAllowed);
+    $('coHostScreenBtn').title = !coHostScreenAllowed
+      ? 'Host විසින් screen share කිරීමට තවම අවසර දී නැත'
+      : 'Screen share on/off';
+  }
+
+  let studentMicToggleBusy = false;
+  $('studentMicBtn').onclick = async () => {
+    if(micLockedByHost){ alert('Host විසින් ඔබේ mic එක mute කර, control එකත් lock කර ඇත.'); return; }
+    if(!studentLocalStream || !studentHasMic || studentMicToggleBusy) return;
+    studentMicToggleBusy = true;
+    try{
+      studentMicOn = !studentMicOn;
+      if(!studentMicOn){
+        // Actually stop the track (not just mute it) so the device's mic
+        // indicator turns off, instead of quietly recording in the background.
+        const track = studentLocalStream.getAudioTracks()[0];
+        if(track){ studentLocalStream.removeTrack(track); track.stop(); }
+        if(uploadPC){
+          const sender = uploadPC.getSenders().find(s => s.track && s.track.kind === 'audio');
+          if(sender) await sender.replaceTrack(null).catch(()=>{});
+        }
+      } else {
+        try{
+          const deviceId = $('studentMicSourceSelect') ? $('studentMicSourceSelect').value : '';
+          const newTrack = await getMicTrack(deviceId);
+          if(newTrack){
+            newTrack.enabled = true;
+            studentLocalStream.addTrack(newTrack);
+            if(uploadPC){
+              const sender = uploadPC.getSenders().find(s => s.track && s.track.kind === 'audio');
+              if(sender){
+                await sender.replaceTrack(newTrack);
+              } else {
+                uploadPC.addTrack(newTrack, studentLocalStream);
+                const offer = await uploadPC.createOffer();
+                await uploadPC.setLocalDescription(offer);
+                ws.send(JSON.stringify({ type:'offer', kind:'upstream', to:'host', sdp: offer }));
+              }
+            }
+          } else {
+            studentMicOn = false;
+          }
+        }catch(e){
+          console.error('Student mic re-acquire failed', e);
+          alert('Mic එක ආපහු on කරන්න බැරි උනා: ' + e.message);
+          studentMicOn = false;
+        }
+      }
+      updateStudentControlUI();
+      sendStudentMediaState();
+    } finally {
+      studentMicToggleBusy = false;
+    }
+  };
+
+  // Student side: swap which physical mic feeds the upload connection to
+  // the host (e.g. switch from the device's broken/missing built-in mic
+  // to a connected headset/handsfree/bluetooth mic).
+  $('studentMicSourceSelect').onchange = async () => {
+    if(micLockedByHost){ alert('Host විසින් ඔබේ mic එක lock කර ඇත.'); $('studentMicSourceSelect').value = ''; return; }
+    const deviceId = $('studentMicSourceSelect').value;
+    try{
+      const newTrack = await getMicTrack(deviceId);
+      if(!newTrack){ alert('ඒ mic එකට access ගන්න බැරි උනා.'); return; }
+      newTrack.enabled = studentMicOn;
+
+      const oldTrack = studentLocalStream.getAudioTracks()[0];
+      if(oldTrack){ studentLocalStream.removeTrack(oldTrack); oldTrack.stop(); }
+      studentLocalStream.addTrack(newTrack);
+
+      if(uploadPC){
+        const sender = uploadPC.getSenders().find(s => s.track && s.track.kind === 'audio');
+        if(sender){
+          await sender.replaceTrack(newTrack);
+        } else {
+          uploadPC.addTrack(newTrack, studentLocalStream);
+          const offer = await uploadPC.createOffer();
+          await uploadPC.setLocalDescription(offer);
+          ws.send(JSON.stringify({ type:'offer', kind:'upstream', to:'host', sdp: offer }));
+        }
+      }
+    }catch(e){
+      console.error('Student mic source switch failed', e);
+      alert('Mic source එක මාරු කරන්න බැරි උනා: ' + e.message);
+    }
+  };
+
+  let studentCamToggleBusy = false;
+  $('studentCamBtn').onclick = async () => {
+    if(camLockedByHost){ alert('Host විසින් ඔබේ camera එක disable කර, control එකත් lock කර ඇත.'); return; }
+    if(!studentLocalStream || !studentHasCam || studentCamToggleBusy) return;
+    studentCamToggleBusy = true;
+    try{
+      studentCamOn = !studentCamOn;
+      const oldTrack = studentLocalStream.getVideoTracks()[0];
+      if(!studentCamOn){
+        // Actually stop the camera track so the device's camera indicator
+        // light turns off, instead of quietly capturing in the background.
+        if(oldTrack){ studentLocalStream.removeTrack(oldTrack); oldTrack.stop(); }
+        const blankTrack = getBlankVideoTrack();
+        studentLocalStream.addTrack(blankTrack);
+        $('selfView').srcObject = studentLocalStream;
+        if(uploadPC){
+          const sender = uploadPC.getSenders().find(s => s.track && s.track.kind === 'video');
+          if(sender) await sender.replaceTrack(blankTrack).catch(()=>{});
+        }
+      } else {
+        try{
+          const newStream = await navigator.mediaDevices.getUserMedia({ video:true, audio:false });
+          const newTrack = newStream.getVideoTracks()[0];
+          if(oldTrack){ studentLocalStream.removeTrack(oldTrack); oldTrack.stop(); }
+          studentLocalStream.addTrack(newTrack);
+          $('selfView').srcObject = studentLocalStream;
+          if(uploadPC){
+            const sender = uploadPC.getSenders().find(s => s.track && s.track.kind === 'video');
+            if(sender) await sender.replaceTrack(newTrack).catch(()=>{});
+          }
+        }catch(e){
+          console.error('Student camera re-acquire failed', e);
+          alert('Camera එක ආපහු on කරන්න බැරි උනා: ' + e.message);
+          studentCamOn = false;
+        }
+      }
+      updateStudentControlUI();
+      sendStudentMediaState();
+    } finally {
+      studentCamToggleBusy = false;
+    }
+  };
+
+  // Student side: host moved us to (or released us from) the Waiting Room
+  function applyWaitingRoom(inWaitingRoom){
+    $('waitingRoomOverlay').classList.toggle('hidden', !inWaitingRoom);
+    $('studentMicBtn').disabled = inWaitingRoom;
+    $('studentCamBtn').disabled = inWaitingRoom;
+  }
+
+  // Host force-muted/disabled our mic or cam (or gave control back)
+  async function applyForceMedia(field, forcedOn){
+    if(field === 'mic'){
+      micLockedByHost = !forcedOn;
+      studentMicOn = forcedOn;
+      if(studentLocalStream){
+        if(!studentMicOn){
+          const track = studentLocalStream.getAudioTracks()[0];
+          if(track){ studentLocalStream.removeTrack(track); track.stop(); }
+          if(uploadPC){
+            const sender = uploadPC.getSenders().find(s => s.track && s.track.kind === 'audio');
+            if(sender) await sender.replaceTrack(null).catch(()=>{});
+          }
+        } else if(studentHasMic && studentLocalStream.getAudioTracks().length === 0){
+          try{
+            const deviceId = $('studentMicSourceSelect') ? $('studentMicSourceSelect').value : '';
+            const newTrack = await getMicTrack(deviceId);
+            if(newTrack){
+              newTrack.enabled = true;
+              studentLocalStream.addTrack(newTrack);
+              if(uploadPC){
+                const sender = uploadPC.getSenders().find(s => s.track && s.track.kind === 'audio');
+                if(sender) await sender.replaceTrack(newTrack);
+              }
+            }
+          }catch(e){ console.error('Mic re-acquire after host unlock failed', e); }
+        }
+      }
+    } else if(field === 'cam'){
+      camLockedByHost = !forcedOn;
+      studentCamOn = forcedOn;
+      if(studentLocalStream){
+        const oldTrack = studentLocalStream.getVideoTracks()[0];
+        if(!studentCamOn){
+          if(oldTrack){ studentLocalStream.removeTrack(oldTrack); oldTrack.stop(); }
+          const blankTrack = getBlankVideoTrack();
+          studentLocalStream.addTrack(blankTrack);
+          $('selfView').srcObject = studentLocalStream;
+          if(uploadPC){
+            const sender = uploadPC.getSenders().find(s => s.track && s.track.kind === 'video');
+            if(sender) await sender.replaceTrack(blankTrack).catch(()=>{});
+          }
+        } else if(studentHasCam){
+          try{
+            const newStream = await navigator.mediaDevices.getUserMedia({ video:true, audio:false });
+            const newTrack = newStream.getVideoTracks()[0];
+            if(oldTrack){ studentLocalStream.removeTrack(oldTrack); oldTrack.stop(); }
+            studentLocalStream.addTrack(newTrack);
+            $('selfView').srcObject = studentLocalStream;
+            if(uploadPC){
+              const sender = uploadPC.getSenders().find(s => s.track && s.track.kind === 'video');
+              if(sender) await sender.replaceTrack(newTrack);
+            }
+          }catch(e){ console.error('Camera re-acquire after host unlock failed', e); }
+        }
+      }
+    }
+    updateStudentControlUI();
+    sendStudentMediaState();
+  }
+
+  // ===================== CO-HOST: screen share (sent up to host, shown as the main stream) =====================
+  // For when the HOST is on mobile (can't screen share) and instead promotes
+  // a student on a PC/laptop to co-host and lets THEM screen share - the
+  // co-host's screen is uploaded to the host and re-broadcast from the same
+  // single stream player everyone already sees, so nothing looks different
+  // to the students.
+  $('coHostScreenBtn').onclick = async () => {
+    if(coHostScreenToggleBusy) return;
+    coHostScreenToggleBusy = true;
+    $('coHostScreenBtn').style.pointerEvents = 'none';
+    try{
+      if(!coHostSharing){
+        if(!coHostScreenAllowed){
+          alert('Host තවම screen share කිරීමට ඔබට අවසර දී නැත.');
+          return;
+        }
+        if(!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia){
+          alert('මේ device / browser එකේ screen share support කරන්නේ නැහැ. Android එකේ නම් Chrome browser එකෙන් try කරන්න.');
+          return;
+        }
+        coHostScreenStream = await navigator.mediaDevices.getDisplayMedia({
+          video: { frameRate: 30 },
+          // audio:true witharak dunnama chrome eke "Window" share karama audio track eka
+          // request karanne ම නෑ. systemAudio:'include' + surfaceSwitching dunnama
+          // "Entire Screen" / "Chrome Tab" pick karama system/tab audio eka correct widiyata
+          // capture karanna chance eka wැඩි වෙනවා - host ge own screen share ekedi
+          // dala thiyena fix ekama co-host ta වත් apply karanawa.
+          audio: { systemAudio: 'include' },
+          systemAudio: 'include',
+          selfBrowserSurface: 'exclude',
+          surfaceSwitching: 'include',
+          preferCurrentTab: false,
+        });
+        coHostUploadPC = new RTCPeerConnection(RTC_CONFIG);
+        coHostScreenStream.getTracks().forEach(t => coHostUploadPC.addTrack(t, coHostScreenStream));
+        coHostUploadPC.onicecandidate = (e) => {
+          if(e.candidate) ws.send(JSON.stringify({ type:'ice', kind:'cohost-screen', to:'host', candidate: e.candidate }));
+        };
+        const offer = await coHostUploadPC.createOffer();
+        await coHostUploadPC.setLocalDescription(offer);
+        ws.send(JSON.stringify({ type:'offer', kind:'cohost-screen', to:'host', sdp: offer }));
+
+        coHostSharing = true;
+        $('coHostScreenBtn').classList.add('on-highlight');
+
+        // Meka thamai "system audio ahenne නෑ" bug eke ප්‍රධාන cause eka - browser eken
+        // audio track ekak dunne නෑ (Window pick කරාම, or "Share audio" checkbox eka
+        // tick karala නැති නිසා). Co-host ta clearly danna one, host ge screen share
+        // ekedi thiyena fix/warning ekama.
+        if(!coHostScreenStream.getAudioTracks()[0]){
+          setTimeout(() => {
+            alert('⚠️ System/Tab audio ලැබුනේ නෑ - Students ලාට sound එක ඇහෙන්නේ නෑ. Screen share කරද්දී "Share audio / Share system audio" checkbox එක tick කරලා, "Entire Screen" හෝ "Chrome Tab" තෝරන්න.');
+          }, 300);
+        }
+        coHostScreenStream.getVideoTracks()[0].onended = () => {
+          if(!coHostScreenToggleBusy) stopCoHostScreenShare();
+        };
+      } else {
+        await stopCoHostScreenShare();
+      }
+    }catch(e){
+      console.warn('Co-host screen share failed', e);
+    }finally{
+      coHostScreenToggleBusy = false;
+      $('coHostScreenBtn').style.pointerEvents = '';
+    }
+  };
+
+  async function stopCoHostScreenShare(){
+    if(coHostScreenStream) coHostScreenStream.getTracks().forEach(t => t.stop());
+    coHostScreenStream = null;
+    if(coHostUploadPC){ try{ coHostUploadPC.close(); }catch(e){} coHostUploadPC = null; }
+    if(coHostSharing && ws && ws.readyState === WebSocket.OPEN){
+      ws.send(JSON.stringify({ type:'cohost-screen-ended' }));
+    }
+    coHostSharing = false;
+    $('coHostScreenBtn').classList.remove('on-highlight');
+  }
+
+  // ===================== HOST: receiving each student's mic/cam (upstream) =====================
+  async function handleUpstreamOfferFromStudent(msg){
+    const studentId = msg.from;
+    let pc = studentUpstreamPCs[studentId];
+    if(!pc){
+      pc = new RTCPeerConnection(RTC_CONFIG);
+      studentUpstreamPCs[studentId] = pc;
+      pc.onicecandidate = (e) => {
+        if(e.candidate) ws.send(JSON.stringify({ type:'ice', kind:'upstream', to: studentId, candidate: e.candidate }));
+      };
+      pc.ontrack = (e) => {
+        addOrUpdateStudentTile(studentId, e.streams[0]);
+        // Mix this student's mic into the SAME audio graph that already
+        // feeds every listener + the recording (mixDest) - so the moment
+        // they talk, everyone hears them and it ends up in the saved file.
+        // Uses the actual WebRTC receiver track (not the stream), so it
+        // keeps working correctly even as the student mutes/unmutes later
+        // (same transceiver, no need to reconnect).
+        if(e.track && e.track.kind === 'audio'){
+          connectStudentAudioToMixer(studentId, e.track);
+        }
+      };
+    }
+    await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    ws.send(JSON.stringify({ type:'answer', kind:'upstream', to: studentId, sdp: answer }));
+  }
+
+  // ===================== HOST: receiving the co-host's screen share =====================
+  // Reuses the same "student sends media up to host" pattern as the monitoring
+  // grid above, but for a dedicated screen-share track that - once it arrives -
+  // gets promoted to be the MAIN outgoing video (replacing the host's own
+  // camera/screen on every student's stream AND in the recording), instead of
+  // just showing up in a small tile.
+  async function handleCoHostScreenOffer(msg){
+    const fromId = msg.from;
+    if(coHostPC){ try{ coHostPC.close(); }catch(e){} coHostPC = null; }
+    coHostPC = new RTCPeerConnection(RTC_CONFIG);
+    coHostRemoteStream = new MediaStream();
+    coHostPC.ontrack = (e) => {
+      const already = coHostRemoteStream.getTracks().some(t => t.id === e.track.id);
+      if(!already) coHostRemoteStream.addTrack(e.track);
+      activateCoHostScreen();
+    };
+    coHostPC.onicecandidate = (e) => {
+      if(e.candidate) ws.send(JSON.stringify({ type:'ice', kind:'cohost-screen', to: fromId, candidate: e.candidate }));
+    };
+    await coHostPC.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+    const answer = await coHostPC.createAnswer();
+    await coHostPC.setLocalDescription(answer);
+    ws.send(JSON.stringify({ type:'answer', kind:'cohost-screen', to: fromId, sdp: answer }));
+  }
+
+  // Makes the co-host's incoming screen the stream everyone (students + the
+  // recording) sees - exactly as if the HOST had screen-shared it themselves,
+  // shown in the same single #remoteVideo player.
+  function activateCoHostScreen(){
+    if(!coHostRemoteStream) return;
+
+    // A pinned student takes over the single shared video slot too - if the
+    // co-host starts screen-sharing while someone's pinned, the screen share
+    // wins (most recent host/co-host action wins).
+    if(pinnedStudentId){ pinnedStudentId = null; $('remoteVideo').muted = true; updateAllPinButtons(); }
+
+    // IMPORTANT: connect the audio track the moment it's available, regardless
+    // of whether the video track has arrived yet. Browsers don't guarantee
+    // video/audio tracks fire their 'ontrack' event in the same order, and
+    // gating this on the video track meant the audio could silently be
+    // dropped whenever it arrived first (or if the video track was delayed).
+    const aTrackEarly = coHostRemoteStream.getAudioTracks()[0];
+    if(aTrackEarly) connectCoHostScreenAudio(aTrackEarly);
+
+    const vTrack = coHostRemoteStream.getVideoTracks()[0];
+    if(!vTrack) return;
+
+    // Only one video source can be "on the air" at a time - if the host had
+    // their own screen share running, stop it first.
+    if(usingScreen){
+      if(screenStream) screenStream.getTracks().forEach(t => t.stop());
+      disconnectScreenAudio();
+      usingScreen = false;
+      $('screenBtn').classList.remove('on-highlight');
+    }
+
+    usingCoHostScreen = true;
+    replaceOutgoingTrack('video', vTrack);
+
+    setRemoteVideoSrc(coHostRemoteStream);
+    mirrorOn = false;
+    applyMirror();
+    // Host's own camera/screen controls are disabled while the co-host is
+    // presenting, so the two can't collide on the single shared player.
+    $('camBtn').disabled = true;
+    $('screenBtn').disabled = true;
+  }
+
+  function connectCoHostScreenAudio(track){
+    disconnectCoHostScreenAudio();
+    if(!track || !audioCtx) return;
+    coHostScreenGainNode = audioCtx.createGain();
+    coHostScreenGainNode.gain.value = 1;
+    coHostScreenSourceNode = audioCtx.createMediaStreamSource(new MediaStream([track]));
+    coHostScreenSourceNode.connect(coHostScreenGainNode).connect(mixDest);
+    // AudioContext eka suspend unath (browser autoplay/power-save policy), audio route
+    // wenne නෑ - students ලාට co-host ge screen sound eka silent wenna puluwan. Force resume karanawa.
+    if(audioCtx.state === 'suspended') audioCtx.resume().catch(()=>{});
+    // The mixed track itself never changes identity, so in theory nothing else
+    // is needed - but some browsers' WebRTC audio pipeline can get "stuck" on
+    // an already-negotiated sender when it was silent for a while before this
+    // (exactly what happens right before a co-host starts sharing). Recording
+    // reads straight from the audio graph locally so it's unaffected, but
+    // students only get it if the RTP sender is nudged. Force every student's
+    // audio sender to explicitly re-attach to the live track so live viewers
+    // actually hear it, not just the recording.
+    refreshOutgoingAudioForStudents();
+  }
+
+  // Re-attaches the current mixed audio track on every connected student's
+  // peer connection. Safe to call anytime (adds the sender if missing,
+  // otherwise just re-points the existing sender at the same live track) -
+  // used as a belt-and-suspenders fix so co-host screen-share sound reaches
+  // live viewers and not just the local recording.
+  function refreshOutgoingAudioForStudents(){
+    const audTrack = mixedAudioTrack();
+    if(!audTrack || !mixDest) return;
+    Object.values(peerConnections).forEach((pc) => {
+      try{
+        const sender = pc.getSenders().find(s => s.track && s.track.kind === 'audio');
+        if(sender){
+          sender.replaceTrack(audTrack).catch(()=>{});
+        } else {
+          pc.addTrack(audTrack, mixDest.stream);
+        }
+      }catch(e){ console.warn('Could not refresh audio sender for a student', e); }
+    });
+  }
+
+  function disconnectCoHostScreenAudio(){
+    if(coHostScreenSourceNode){ try{ coHostScreenSourceNode.disconnect(); }catch(e){} coHostScreenSourceNode = null; }
+    if(coHostScreenGainNode){ try{ coHostScreenGainNode.disconnect(); }catch(e){} coHostScreenGainNode = null; }
+  }
+
+  // Co-host's screen share ended (or they were demoted / disconnected) -
+  // revert the main stream + recording back to the host's own camera.
+  async function endCoHostScreenRelay(){
+    if(!usingCoHostScreen && !coHostPC) return;
+    usingCoHostScreen = false;
+    disconnectCoHostScreenAudio();
+    if(coHostPC){ try{ coHostPC.close(); }catch(e){} coHostPC = null; }
+    coHostRemoteStream = null;
+    if(localStream) await replaceOutgoingTrack('video', localStream.getVideoTracks()[0]);
+    setRemoteVideoSrc(currentOutgoingStream());
+    mirrorOn = !usingScreen;
+    applyMirror();
+    $('camBtn').disabled = false;
+    $('screenBtn').disabled = false;
+  }
+
+  // ===================== HOST: students monitoring grid =====================
+  function addOrUpdateStudentTile(studentId, stream){
+    let tile = studentTiles[studentId];
+    if(!tile){
+      const wrap = document.createElement('div');
+      wrap.className = 'stu-tile';
+      const vid = document.createElement('video');
+      vid.autoplay = true; vid.playsinline = true;
+      const nameEl = document.createElement('div');
+      nameEl.className = 'stu-name';
+      nameEl.textContent = studentNames[studentId] || 'Student';
+      const icons = document.createElement('div');
+      icons.className = 'stu-icons';
+      const micIcon = document.createElement('span'); micIcon.innerHTML = ICONS.mic;
+      const camIcon = document.createElement('span'); camIcon.innerHTML = ICONS.cam;
+      icons.appendChild(micIcon); icons.appendChild(camIcon);
+      const camOff = document.createElement('div');
+      camOff.className = 'stu-camoff hidden';
+      camOff.innerHTML = ICONS.person;
+      const actions = document.createElement('div');
+      actions.className = 'stu-tile-actions';
+      const waitBtn = document.createElement('button');
+      waitBtn.className = 'stu-mini-btn'; waitBtn.title = 'Waiting Room එකට දාන්න';
+      waitBtn.innerHTML = ICONS.waiting;
+      waitBtn.onclick = () => toggleWaitingRoom(studentId, waitBtn);
+      const removeBtn = document.createElement('button');
+      removeBtn.className = 'stu-mini-btn danger'; removeBtn.title = 'මේ student ව Remove කරන්න';
+      removeBtn.innerHTML = ICONS.remove;
+      removeBtn.onclick = () => removeStudent(studentId);
+      const pinBtn = document.createElement('button');
+      pinBtn.className = 'stu-mini-btn'; pinBtn.title = 'මේ student ව Stream player එකේ Pin කරන්න';
+      pinBtn.innerHTML = ICONS.pin;
+      pinBtn.onclick = () => togglePinStudent(studentId);
+      actions.appendChild(pinBtn); actions.appendChild(waitBtn); actions.appendChild(removeBtn);
+      wrap.appendChild(vid); wrap.appendChild(camOff); wrap.appendChild(nameEl); wrap.appendChild(icons); wrap.appendChild(actions);
+      $('studentsGrid').appendChild(wrap);
+      tile = { wrap, vid, nameEl, micIcon, camIcon, camOff, waitBtn, pinBtn };
+      studentTiles[studentId] = tile;
+      $('studentsEmpty').classList.add('hidden');
+    }
+    tile.vid.srcObject = stream;
+    tile.vid.muted = true; // autoplay ekata anthima try ekak dennathi, ithin unmute karanawa
+    tile.vid.play().then(() => { tile.vid.muted = false; }).catch(() => {
+      // Autoplay hariyata blocked unath, muted widihatama hari penna denna
+      tile.vid.play().catch(()=>{});
+    });
+    pushStudentToGallery(studentId, stream);
+  }
+
+  function removeStudentTile(studentId){
+    const tile = studentTiles[studentId];
+    if(tile){ tile.wrap.remove(); delete studentTiles[studentId]; }
+    if(studentUpstreamPCs[studentId]){
+      studentUpstreamPCs[studentId].close();
+      delete studentUpstreamPCs[studentId];
+    }
+    disconnectStudentAudioFromMixer(studentId);
+    if(pinnedStudentId === studentId) unpinStudent();
+    delete studentStatus[studentId];
+    if(Object.keys(studentTiles).length === 0) $('studentsEmpty').classList.remove('hidden');
+    removeFromGallery(studentId);
+  }
+
+  // ===================== HOST: Pin a student to the main Stream player =====================
+  // Only one participant can be "on the air" at a time in this app's single-
+  // feed model - pinning a student swaps the main video (shown to the host,
+  // broadcast to every other student, AND drawn into the recording) to that
+  // student's camera, exactly like the co-host screen-share swap above.
+  async function pinStudent(studentId){
+    const tile = studentTiles[studentId];
+    if(!tile || !tile.vid.srcObject){ alert('මේ student ගේ video එක තවම ලැබිලා නෑ.'); return; }
+    const videoTrack = tile.vid.srcObject.getVideoTracks()[0];
+    if(!videoTrack){ alert('මේ student ගේ camera එකෙන් video track එකක් නෑ.'); return; }
+
+    pinnedStudentId = studentId;
+    await replaceOutgoingTrack('video', videoTrack);
+    setRemoteVideoSrc(tile.vid.srcObject);
+    $('remoteVideo').muted = false; // host should actually hear the pinned student too
+    mirrorOn = false;
+    applyMirror();
+    $('camBtn').disabled = true;
+    $('screenBtn').disabled = true;
+    updateAllPinButtons();
+  }
+
+  async function unpinStudent(){
+    if(!pinnedStudentId) return;
+    pinnedStudentId = null;
+    $('remoteVideo').muted = true; // back to host's own (muted, feedback-free) local preview
+    if(usingCoHostScreen && coHostRemoteStream){
+      await replaceOutgoingTrack('video', coHostRemoteStream.getVideoTracks()[0]);
+      setRemoteVideoSrc(coHostRemoteStream);
+      mirrorOn = false;
+    } else if(usingScreen && screenStream){
+      await replaceOutgoingTrack('video', screenStream.getVideoTracks()[0]);
+      setRemoteVideoSrc(screenStream);
+      mirrorOn = false;
+    } else if(localStream){
+      await replaceOutgoingTrack('video', localStream.getVideoTracks()[0]);
+      setRemoteVideoSrc(localStream);
+      mirrorOn = true;
+    }
+    applyMirror();
+    $('camBtn').disabled = !!usingCoHostScreen;
+    $('screenBtn').disabled = !!usingCoHostScreen;
+    updateAllPinButtons();
+  }
+
+  function togglePinStudent(studentId){
+    if(pinnedStudentId === studentId) unpinStudent();
+    else pinStudent(studentId);
+  }
+
+  function updateAllPinButtons(){
+    Object.keys(studentTiles).forEach((id) => {
+      const t = studentTiles[id];
+      const isPinned = id === pinnedStudentId;
+      t.wrap.classList.toggle('stu-pinned', isPinned);
+      if(t.pinBtn){
+        t.pinBtn.classList.toggle('active', isPinned);
+        t.pinBtn.title = isPinned ? 'Pin ඉවත් කරන්න (Unpin)' : 'මේ student ව Stream player එකේ Pin කරන්න';
+      }
+    });
+    if(galleryWin && !galleryWin.closed && galleryWin.galleryAPI && galleryWin.galleryAPI.setPinned){
+      galleryWin.galleryAPI.setPinned(pinnedStudentId);
+    }
+  }
+
+  function updateStudentTileStatus(studentId, mic, cam){
+    const tile = studentTiles[studentId];
+    if(!tile) return; // upstream connection eka thawama hadila nathnam, tile ekak nathi wenna puluwan
+    tile.micIcon.innerHTML = mic ? ICONS.mic : ICONS.micOff;
+    tile.micIcon.classList.toggle('off', !mic);
+    tile.camIcon.innerHTML = cam ? ICONS.cam : ICONS.camOff;
+    tile.camIcon.classList.toggle('off', !cam);
+    tile.camOff.classList.toggle('hidden', !!cam);
+    if(galleryWin && !galleryWin.closed && galleryWin.galleryAPI){
+      galleryWin.galleryAPI.addOrUpdate(studentId, studentNames[studentId], null, mic, cam, studentStatus[studentId] === 'waiting');
+    }
+  }
+
+  // ===================== HOST: Student Gallery popup (separate tab) =====================
+  let galleryWin = null;
+
+  $('openGalleryBtn').onclick = () => {
+    if(galleryWin && !galleryWin.closed){ galleryWin.focus(); return; }
+    galleryWin = window.open('gallery.html', 'studentGallery');
+    // Once it's loaded, push everyone we currently know about
+    const pushAllWhenReady = () => {
+      if(!galleryWin || galleryWin.closed) return;
+      if(!galleryWin.galleryAPI){ setTimeout(pushAllWhenReady, 200); return; }
+      Object.keys(studentTiles).forEach(id => {
+        const stream = studentTiles[id].vid.srcObject;
+        galleryWin.galleryAPI.addOrUpdate(id, studentNames[id], stream, undefined, undefined, studentStatus[id] === 'waiting');
+      });
+      if(galleryWin.galleryAPI.setPinned) galleryWin.galleryAPI.setPinned(pinnedStudentId);
+    };
+    pushAllWhenReady();
+  };
+
+  function pushStudentToGallery(studentId, stream){
+    if(galleryWin && !galleryWin.closed && galleryWin.galleryAPI){
+      galleryWin.galleryAPI.addOrUpdate(studentId, studentNames[studentId], stream, undefined, undefined, studentStatus[studentId] === 'waiting');
+    }
+  }
+
+  function updateGalleryStatus(studentId, waiting){
+    if(galleryWin && !galleryWin.closed && galleryWin.galleryAPI){
+      galleryWin.galleryAPI.addOrUpdate(studentId, studentNames[studentId], null, undefined, undefined, waiting);
+    }
+  }
+
+  function removeFromGallery(studentId){
+    if(galleryWin && !galleryWin.closed && galleryWin.galleryAPI){
+      galleryWin.galleryAPI.remove(studentId);
+    }
+  }
+
+  // Receive waiting-room / remove clicks performed inside the popup gallery window
+  window.addEventListener('message', (ev) => {
+    if(ev.origin !== location.origin) return;
+    const data = ev.data;
+    if(!data || data.type !== 'gallery-action' || !isHost) return;
+    if(data.action === 'toggle-waiting') toggleWaitingRoom(data.id);
+    else if(data.action === 'remove') removeStudent(data.id);
+    else if(data.action === 'pin') togglePinStudent(data.id);
+  });
+
+  // ===================== HOST: Waiting Room / Remove (usable from grid, list, or popup gallery) =====================
+  function toggleWaitingRoom(studentId, btnEl){
+    const nowWaiting = studentStatus[studentId] === 'waiting';
+    ws.send(JSON.stringify({ type: nowWaiting ? 'release-waiting' : 'to-waiting', target: studentId }));
+  }
+
+  function removeStudent(studentId){
+    if(!confirm(`${studentNames[studentId] || 'Mē student'} ව meeting එකෙන් සම්පූර්ණයෙන්ම Remove කරන්නද?`)) return;
+    ws.send(JSON.stringify({ type:'kick', target: studentId }));
+  }
+
+  function updateTileWaitingVisual(studentId){
+    const tile = studentTiles[studentId];
+    const waiting = studentStatus[studentId] === 'waiting';
+    if(tile){
+      tile.wrap.classList.toggle('stu-waiting', waiting);
+      tile.waitBtn.innerHTML = waiting ? ICONS.resume : ICONS.waiting;
+      tile.waitBtn.title = waiting ? 'Class එකට ආයෙත් ගන්න' : 'Waiting Room එකට දාන්න';
+    }
+    updateGalleryStatus(studentId, waiting);
+  }
+
+  // ===================== HOST: force-mute / force-disable a student's mic/cam =====================
+  function forceStudentField(target, field, btnEl){
+    if(!studentForceState[target]) studentForceState[target] = { mic:true, cam:true };
+    const newVal = !studentForceState[target][field];
+    studentForceState[target][field] = newVal;
+    ws.send(JSON.stringify({ type:'force-media', target, field, value:newVal }));
+    if(btnEl) btnEl.classList.toggle('locked', !newVal);
+  }
+
+  $('muteAllBtn').onclick = () => {
+    const willMute = $('muteAllBtn').dataset.state !== 'muted';
+    ws.send(JSON.stringify({ type:'force-media', target:'all', field:'mic', value: !willMute }));
+    $('muteAllBtn').dataset.state = willMute ? 'muted' : '';
+    $('muteAllBtn').textContent = willMute ? '🎤 සියලුම Students Unmute කරන්න' : '🎤 සියලුම Students Mute කරන්න';
+    Object.values(studentTiles); // no-op, kept for clarity
+    document.querySelectorAll('.stu-mini-btn[data-field="mic"]').forEach(b => b.classList.toggle('locked', willMute));
+    Object.keys(studentForceState).forEach(id => studentForceState[id].mic = !willMute);
+  };
+
+  $('disableAllCamBtn').onclick = () => {
+    const willDisable = $('disableAllCamBtn').dataset.state !== 'disabled';
+    ws.send(JSON.stringify({ type:'force-media', target:'all', field:'cam', value: !willDisable }));
+    $('disableAllCamBtn').dataset.state = willDisable ? 'disabled' : '';
+    $('disableAllCamBtn').textContent = willDisable ? '📷 සියලුම Students Camera Enable කරන්න' : '📷 සියලුම Students Camera Disable කරන්න';
+    document.querySelectorAll('.stu-mini-btn[data-field="cam"]').forEach(b => b.classList.toggle('locked', willDisable));
+    Object.keys(studentForceState).forEach(id => studentForceState[id].cam = !willDisable);
+  };
+
+  // ===================== HOST CONTROLS =====================
+  // A blank black frame we can feed to students/recording while the camera
+  // is actually switched off, so we don't need a full track-removal +
+  // renegotiation - only the video CONTENT changes, the sender itself stays.
+  let blankVideoCanvas = null;
+  function getBlankVideoTrack(){
+    if(!blankVideoCanvas){
+      blankVideoCanvas = document.createElement('canvas');
+      blankVideoCanvas.width = 640;
+      blankVideoCanvas.height = 360;
+      const ctx = blankVideoCanvas.getContext('2d');
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, blankVideoCanvas.width, blankVideoCanvas.height);
+    }
+    // Low fps is enough since the frame never changes - keeps this cheap.
+    return blankVideoCanvas.captureStream(1).getVideoTracks()[0];
+  }
+
+  // Mic off now actually stops the mic track (releases the OS mic indicator)
+  // instead of just muting it (t.enabled = false), which left the hardware
+  // capturing in the background even though the stream/UI showed "off".
+  let micToggleBusy = false;
+  $('micBtn').onclick = async () => {
+    if(!localStream || micToggleBusy) return;
+    micToggleBusy = true;
+    $('micBtn').style.pointerEvents = 'none';
+    try{
+      micOn = !micOn;
+      if(!micOn){
+        const track = localStream.getAudioTracks()[0];
+        if(micSourceNode){ try{ micSourceNode.disconnect(); }catch(e){} micSourceNode = null; }
+        if(track){ localStream.removeTrack(track); track.stop(); }
+      } else {
+        try{
+          const deviceId = $('micSourceSelect') ? $('micSourceSelect').value : '';
+          const newTrack = await getMicTrack(deviceId);
+          if(newTrack){
+            newTrack.enabled = true;
+            localStream.addTrack(newTrack);
+            micSourceNode = audioCtx.createMediaStreamSource(new MediaStream([newTrack]));
+            micSourceNode.connect(micGainNode).connect(mixDest);
+            // mixDest's outgoing track never changes, so students/recording
+            // just start hearing the mic again automatically.
+          } else {
+            micOn = false;
+          }
+        }catch(e){
+          console.error('Mic re-acquire failed', e);
+          alert('Mic එක ආපහු on කරන්න බැරි උනා: ' + e.message);
+          micOn = false;
+        }
+      }
+      $('micBtn').classList.toggle('off', !micOn);
+      ws.send(JSON.stringify({ type:'host-media-state', mic: micOn, cam: camOn, screen: usingScreen }));
+    } finally {
+      micToggleBusy = false;
+      $('micBtn').style.pointerEvents = '';
+    }
+  };
+
+  // Camera off now actually stops the camera track (releases the OS camera
+  // indicator light) instead of just muting it, and feeds a black
+  // placeholder frame to students/recording in its place so no renegotiation
+  // is needed. Camera on re-requests the real camera (same facing mode as
+  // before) and swaps the placeholder back out.
+  let camToggleBusy = false;
+  $('camBtn').onclick = async () => {
+    if(!localStream || $('camBtn').disabled || camToggleBusy) return;
+    camToggleBusy = true;
+    $('camBtn').style.pointerEvents = 'none';
+    try{
+      camOn = !camOn;
+      const oldTrack = localStream.getVideoTracks()[0];
+      if(!camOn){
+        const blankTrack = getBlankVideoTrack();
+        if(oldTrack){ localStream.removeTrack(oldTrack); oldTrack.stop(); }
+        localStream.addTrack(blankTrack);
+        await replaceOutgoingTrack('video', blankTrack);
+        if(!usingScreen && !usingCoHostScreen) setRemoteVideoSrc(localStream);
+      } else {
+        try{
+          const newStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: currentFacingMode, width:{ ideal:640 }, height:{ ideal:360 }, frameRate:{ ideal:15, max:24 } },
+            audio: false,
+          });
+          const newTrack = newStream.getVideoTracks()[0];
+          if(oldTrack){ localStream.removeTrack(oldTrack); oldTrack.stop(); }
+          localStream.addTrack(newTrack);
+          await replaceOutgoingTrack('video', newTrack);
+          if(!usingScreen && !usingCoHostScreen) setRemoteVideoSrc(localStream);
+        }catch(e){
+          console.error('Camera re-acquire failed', e);
+          alert('Camera එක ආපහු on කරන්න බැරි උනා: ' + e.message);
+          camOn = false;
+        }
+      }
+      $('camBtn').classList.toggle('off', !camOn);
+      ws.send(JSON.stringify({ type:'host-media-state', mic: micOn, cam: camOn, screen: usingScreen }));
+    } finally {
+      camToggleBusy = false;
+      $('camBtn').style.pointerEvents = '';
+    }
+  };
+
+  // ===================== HOST (mobile/tablet): switch front/back camera =====================
+  // Swaps just the video track (mic/audio track untouched, so no re-mixing
+  // needed). Works live: updates the preview, every connected student's
+  // WebRTC connection, AND the recording - the recording draws from the
+  // #remoteVideo element every frame, so whatever camera is showing there
+  // is automatically what ends up in the saved file, no extra wiring needed.
+  let currentFacingMode = 'user'; // 'user' = front, 'environment' = back
+  let switchCamBusy = false;
+
+  $('switchCamBtn').onclick = async () => {
+    if(switchCamBusy || !localStream || usingScreen) return; // screen share active nam camera switch ekak wath karanna epa
+    switchCamBusy = true;
+    $('switchCamBtn').style.pointerEvents = 'none';
+    try{
+      const nextFacing = currentFacingMode === 'user' ? 'environment' : 'user';
+      const oldVideoTrack = localStream.getVideoTracks()[0];
+      // IMPORTANT: stop the current camera track BEFORE requesting the new
+      // one. Most phones only allow ONE active camera capture session at a
+      // time - if we ask for the second camera while the first is still
+      // running, the browser reports "device busy / not readable", which
+      // looks exactly like "no second camera exists" even on phones that
+      // definitely have one. Releasing it first avoids that false error.
+      if(oldVideoTrack){ oldVideoTrack.enabled = false; oldVideoTrack.stop(); localStream.removeTrack(oldVideoTrack); }
+
+      let newStream;
+      try{
+        newStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { exact: nextFacing }, width:{ ideal:640 }, height:{ ideal:360 }, frameRate:{ ideal:15, max:24 } },
+          audio: false,
+        });
+      }catch(e){
+        // Some devices don't support 'exact' (e.g. tablets with only one camera) - fall back to ideal
+        try{
+          newStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: nextFacing, width:{ ideal:640 }, height:{ ideal:360 }, frameRate:{ ideal:15, max:24 } },
+            audio: false,
+          });
+        }catch(e2){
+          alert('Camera switch කරන්න බැරි උනා (camera එක වෙන app එකක busy වෙන්නත් පුළුවන්). ආයෙත් try කරන්න.');
+          // We already stopped the old track above - try to restore the
+          // original-facing camera so the host isn't left with a black screen.
+          try{
+            const restored = await navigator.mediaDevices.getUserMedia({
+              video: { facingMode: currentFacingMode, width:{ ideal:640 }, height:{ ideal:360 }, frameRate:{ ideal:15, max:24 } },
+              audio: false,
+            });
+            const restoredTrack = restored.getVideoTracks()[0];
+            if(restoredTrack){
+              restoredTrack.enabled = camOn;
+              localStream.addTrack(restoredTrack);
+              setRemoteVideoSrc(localStream);
+              await replaceOutgoingTrack('video', restoredTrack);
+            }
+          }catch(e3){ /* best effort only */ }
+          return;
+        }
+      }
+
+      const newVideoTrack = newStream.getVideoTracks()[0];
+      if(!newVideoTrack){ alert('Camera එක switch කරන්න බැරි උනා.'); return; }
+      newVideoTrack.enabled = camOn; // keep current mic/cam on-off state
+
+      localStream.addTrack(newVideoTrack);
+
+      currentFacingMode = nextFacing;
+      // Back camera eka default widiyata mirror karanne nෑ (host ta mirrorBtn eken toggle karanna puluwan)
+      mirrorOn = (currentFacingMode === 'user');
+      applyMirror();
+
+      setRemoteVideoSrc(localStream); // preview + recording canvas ekath aluth track ekama pennanawa
+      await replaceOutgoingTrack('video', newVideoTrack); // students ta yana live stream ekath update karanawa
+    }catch(e){
+      console.error('Camera switch error', e);
+      alert('Camera switch කරන එකේ error එකක්: ' + e.message);
+    }finally{
+      switchCamBusy = false;
+      $('switchCamBtn').style.pointerEvents = '';
+    }
+  };
+
+  let screenToggleBusy = false;
+  $('screenBtn').onclick = async () => {
+    if(screenToggleBusy) return; // dedicate karanna one, double-click ekedi state corrupt wenawa
+    screenToggleBusy = true;
+    $('screenBtn').style.pointerEvents = 'none';
+    try{
+      if(!usingScreen){
+        if(!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia){
+          // Most mobile browsers (esp. iOS Safari, many Android WebViews) don't
+          // support tab/app screen capture via getDisplayMedia at all.
+          alert('මේ device / browser එකේ screen share support කරන්නේ නැහැ. Android එකේ නම් Chrome browser එකෙන් try කරන්න.');
+          return;
+        }
+        let newScreenStream;
+        try{
+          newScreenStream = await navigator.mediaDevices.getDisplayMedia({
+            video:{ frameRate:{ ideal: isMobile ? 10 : 15, max: isMobile ? 15 : 30 } },
+            // audio:true witharak dunnama chrome eke "Window" share karama audio track eka
+            // request karanne ma නෑ. systemAudio:'include' + surfaceSwitching dunnama
+            // "Entire Screen" / "Chrome Tab" pick karama system/tab audio eka correct widiyata
+            // capture karanna chance eka wැඩි වෙනවා.
+            audio:{ systemAudio:'include' },
+            systemAudio:'include',
+            selfBrowserSurface:'exclude',
+            surfaceSwitching:'include',
+            preferCurrentTab:false,
+          });
+        }catch(e){
+          // User cancelled the picker, or the browser blocked it
+          return;
+        }
+        // Munuth pahu screen share ekak active nam eka nawaththala aluth eka danna
+        if(screenStream) screenStream.getTracks().forEach(t => t.stop());
+        screenStream = newScreenStream;
+        usingScreen = true;
+        $('screenBtn').classList.add('on-highlight');
+        await replaceOutgoingTrack('video', screenStream.getVideoTracks()[0]);
+
+        const screenAudioTrack = screenStream.getAudioTracks()[0];
+        connectScreenAudio(screenAudioTrack); // system/tab sound eka mic ekath ekka mix karanawa
+        // AudioContext eka suspend unath (browser autoplay/power-save policy), audio route
+        // wenne නෑ - ඒකෙන් recording eke silent wenna puluwan. Force resume karanawa.
+        if(audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(()=>{});
+
+        if(!screenAudioTrack){
+          // Meka thamai "system audio ahenne nathi" bug eke ප්‍රධාන cause eka -
+          // browser eken audio track ekak dunne නෑ (Window pick කරාම, or "Share audio"
+          // checkbox eka tick karala නැති නිසා). Host ta clearly danna one.
+          showDriveStatus('⚠️ System/Tab audio ලැබුනේ නෑ — Screen share කරද්දී "Share audio / Share system audio" checkbox එක tick කරලා, "Entire Screen" හෝ "Chrome Tab" තෝරන්න.');
+          setTimeout(() => { if($('driveStatus').textContent.startsWith('⚠️')) showDriveStatus(''); }, 6000);
+        }
+        mirrorOn = false;
+        applyMirror(); // screen share eka default widiyata mirror karanne nෑ (host ta ayeth wanted nam mirrorBtn eken toggle karanna puluwan)
+        setRemoteVideoSrc(screenStream);
+
+        // If user stops sharing via browser's native "Stop sharing" button
+        screenStream.getVideoTracks()[0].onended = () => {
+          if(!screenToggleBusy) stopScreenShare();
+        };
+      } else {
+        await stopScreenShare();
+      }
+      ws.send(JSON.stringify({ type:'host-media-state', mic: micOn, cam: camOn, screen: usingScreen }));
+    } finally {
+      screenToggleBusy = false;
+      $('screenBtn').style.pointerEvents = '';
+    }
+  };
+
+  // ===================== GOOGLE DRIVE AUTO-SAVE =====================
+  function driveConfigured(){
+    return GOOGLE_CLIENT_ID && !GOOGLE_CLIENT_ID.startsWith('YOUR_');
+  }
+
+  function showDriveStatus(text){
+    const el = $('driveStatus');
+    if(!text){ el.style.display = 'none'; return; }
+    el.style.display = 'block';
+    el.textContent = text;
+  }
+
+  function ensureDriveTokenClient(onGranted){
+    if(!window.google || !google.accounts || !google.accounts.oauth2){
+      alert('Google Sign-In script එක load වෙලා නැහැ. Internet connection එක check කරන්න.');
+      return;
+    }
+    driveTokenClient = google.accounts.oauth2.initTokenClient({
+      client_id: GOOGLE_CLIENT_ID,
+      scope: DRIVE_SCOPE,
+      callback: (resp) => {
+        if(resp.error){ showDriveStatus('Drive login අසාර්ථකයි'); return; }
+        driveAccessToken = resp.access_token;
+        onGranted();
+      },
+    });
+    driveTokenClient.requestAccessToken();
+  }
+
+  async function ensureDriveFolder(){
+    if(driveFolderId) return driveFolderId;
+    const name = `LiveClass Recordings`;
+    const q = encodeURIComponent(`name='${name}' and mimeType='application/vnd.google-apps.folder' and trashed=false`);
+    const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}`, {
+      headers: { Authorization: `Bearer ${driveAccessToken}` }
+    });
+    const data = await res.json();
+    if(data.files && data.files.length){
+      driveFolderId = data.files[0].id;
+    } else {
+      const createRes = await fetch('https://www.googleapis.com/drive/v3/files', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${driveAccessToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder' })
+      });
+      const created = await createRes.json();
+      driveFolderId = created.id;
+    }
+    return driveFolderId;
+  }
+
+  // ===================== RECORDING (Drive save OR local gallery save) =====================
+  // driveEnabled = true  -> stream ekata anthimata mulu recording eka Google Drive ekata upload wenawa
+  // driveEnabled = false -> stream ekata anthimata mulu recording eka device gallery ekata save wenawa
+  // Meka Host ta witharai (driveBtn eka hostControls athule thiyenne, student ta penne ne)
+  let sessionChunks = [];
+
+  async function uploadFullRecordingToDrive(blob){
+    try{
+      showDriveStatus('☁️ Drive එකට upload වෙමින්... (ටිකක් වෙලා ගන්න පුළුවන්)');
+      const folderId = await ensureDriveFolder();
+      const meta = {
+        name: `${myMeetingCode || 'session'}_full_${Date.now()}.webm`,
+        parents: [folderId],
+      };
+      const form = new FormData();
+      form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
+      form.append('file', blob);
+      const res = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${driveAccessToken}` },
+        body: form,
+      });
+      if(!res.ok) throw new Error('upload failed: ' + res.status);
+      showDriveStatus('☁️ මුළු stream එකම Drive එකට save වුනා ✅');
+    }catch(e){
+      console.error('Drive upload error', e);
+      showDriveStatus('⚠️ Drive upload එකේ error එකක්');
+    }
+  }
+
+  function saveFullRecordingToDevice(blob){
+    try{
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${myMeetingCode || 'session'}_${Date.now()}.webm`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      showDriveStatus('💾 මුළු stream එකම device එකේ save කරගන්න dialog එක open උනා');
+    }catch(e){
+      console.error('Local save error', e);
+      showDriveStatus('⚠️ Device එකට save කරන එකේ error එකක්');
+    }
+  }
+
+  // srcObject switch karama (host camera -> screen share -> co-host screen ->
+  // pinned student, monawa unath) sila browser walata "autoplay" flag eka
+  // trigger wenne නැති wenna puluwan - eken video element eka silently PAUSE
+  // wela nවතිනවා (metadata load unath, frame update wenne නෑ). Recording
+  // canvas eka mekenma "frozen/black screen share" ekak record karanawa,
+  // witharak audio eka thamai hariyata æhenne (audio track eka wenama route
+  // wenne mixDest ekෙන් - video element eka play වෙනවද kiyala eyaට bearing ekak නෑ).
+  // Ithin, srcObject widihatama switch karapu iskoyema explicitly .play() call
+  // karala, browser eka video eka actually run karanawa kiyala confirm karanawa.
+  function setRemoteVideoSrc(stream){
+    const vid = $('remoteVideo');
+    vid.srcObject = stream;
+    if(stream){
+      const p = vid.play();
+      if(p && p.catch) p.catch(()=>{}); // autoplay block unath, drawRecordingFrame eken retry wenawa
+    }
+    return vid;
+  }
+
+  // Canvas ekakin #remoteVideo eke pennana content eka (camera hari, screen share hari, monawa unath)
+  // continuously "draw" karala, eken record karanawa. Meken, screen share ekata switch unath,
+  // ayeth camera ekata avith, recording eka kisima gap ekak, missing part ekak nathuwa continue wenawa.
+  let recordingActive = false;
+  let recordingCanvas = null;
+
+  // *** MULLIKA BUG EKA MEKA ***
+  // Host screen share ekak patan gaththama (an "Entire Screen"/"Window" share -
+  // wenam app ekakට switch wela wada karana gaman), meeting eke browser tab eka
+  // THAMAI background/hidden wenne (host balan innේ share karapu wenat app eka,
+  // meeting tab eka nෙwei). Ordinary page timers (requestAnimationFrame SAME
+  // TIME setTimeout ekath) browser eken THAMBALA danawa tab eka hidden unama -
+  // Chrome/Edge walata few minutes ekakට passe eeka "1 minute ekakට 1 pAra"
+  // widiyata full throttle wenawa. Ithin canvas eka draw wenne host tab eka
+  // ayeth balana welawaka witharayi - eyin recording file eke "mula ithිරි,
+  // mැda tikak, ithuru welawaka witharak" widiyata frozen/missing gaps
+  // pennanne. Meyata visadumak widiyata, draw-loop eka THAMBENNE NATHI widiyata
+  // Web Worker ekaka thiyana timer ekakin drive karanawa - Worker ekaka
+  // setInterval/setTimeout ekakට browser eke tab-visibility throttling eka
+  // apply wenne නෑ (worker thread eka wenama, UI thread ekata bandha nෑ),
+  // ithin tab eka kohomath hidden unath draw loop eka full speed ekema
+  // continue wenawa - recording ekath kisima gap ekak nathuwa smooth widiyata
+  // continuous wenawa.
+  let recordingTickerWorker = null;
+  function startRecordingTicker(intervalMs){
+    stopRecordingTicker();
+    try{
+      const workerSrc = `setInterval(()=>postMessage(1), ${intervalMs});`;
+      const blob = new Blob([workerSrc], { type: 'application/javascript' });
+      recordingTickerWorker = new Worker(URL.createObjectURL(blob));
+      recordingTickerWorker.onmessage = () => drawRecordingFrame();
+    }catch(e){
+      // Worker eka create karanna bæri browser ekaka nam (extremely rare),
+      // fallback widiyata පරණ setInterval ekටම vaටෙනවා - tab visible ekedi
+      // hariyata wada karayi, background ekedi thamai throttle wenna puluwan.
+      console.warn('Recording ticker worker failed, falling back to setInterval', e);
+      recordingTickerWorker = { fallbackId: setInterval(drawRecordingFrame, intervalMs) };
+    }
+  }
+  function stopRecordingTicker(){
+    if(!recordingTickerWorker) return;
+    if(recordingTickerWorker.fallbackId) clearInterval(recordingTickerWorker.fallbackId);
+    else { try{ recordingTickerWorker.terminate(); }catch(e){} }
+    recordingTickerWorker = null;
+  }
+
+  function drawRecordingFrame(){
+    if(!recordingActive || !recordingCanvas) return;
+    const vid = $('remoteVideo');
+    const ctx = recordingCanvas.getContext('2d');
+    if(vid && vid.readyState >= 2 && vid.videoWidth){
+      // Draw with "contain" fit (preserve the real aspect ratio, letterbox
+      // the rest) instead of stretching to fill the canvas. The canvas is
+      // a fixed landscape shape, but a phone's camera is usually portrait
+      // (taller than wide) - stretching that into a landscape box squashes
+      // the image. Letterboxing keeps people looking normal no matter
+      // which way the phone is held.
+      const cw = recordingCanvas.width, ch = recordingCanvas.height;
+      const vw = vid.videoWidth, vh = vid.videoHeight;
+      const scale = Math.min(cw / vw, ch / vh);
+      const dw = vw * scale, dh = vh * scale;
+      const dx = (cw - dw) / 2, dy = (ch - dh) / 2;
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, cw, ch);
+      ctx.drawImage(vid, 0, 0, vw, vh, dx, dy, dw, dh);
+      // Tab eka background wela innakota browser eken video decode eka pauje
+      // karanna puluwan (video element eka "hidden" widiyata sලකා) - eeka
+      // punaha "resume" karanawa, screen share/camera frame update wenna one
+      // nisa (canvas eka draw wunath, source video eka frozen nam prayojanayak නෑ).
+      if(vid.paused) vid.play().catch(()=>{});
+    }
+  }
+
+  function startSessionRecording(){
+    sessionChunks = [];
+    if(!localStream) return;
+
+    recordingCanvas = document.createElement('canvas');
+    recordingCanvas.width = REC_WIDTH;
+    recordingCanvas.height = REC_HEIGHT;
+    recordingActive = true;
+    drawRecordingFrame();
+    startRecordingTicker(1000 / REC_FPS);
+
+    const canvasStream = recordingCanvas.captureStream(REC_FPS);
+    const combined = new MediaStream();
+    canvasStream.getVideoTracks().forEach(t => combined.addTrack(t));
+    const audioTrack = mixedAudioTrack();
+    if(audioTrack) combined.addTrack(audioTrack); // mic + screen-share system sound ekath ekkama mix wela ena track eka
+
+    let rec;
+    const recOpts = {
+      mimeType: 'video/webm;codecs=vp8,opus',
+      videoBitsPerSecond: REC_VIDEO_BITRATE,
+      audioBitsPerSecond: REC_AUDIO_BITRATE,
+    };
+    try{
+      rec = new MediaRecorder(combined, recOpts);
+    }catch(e){
+      try{
+        rec = new MediaRecorder(combined, { videoBitsPerSecond: REC_VIDEO_BITRATE, audioBitsPerSecond: REC_AUDIO_BITRATE });
+      }catch(e2){
+        rec = new MediaRecorder(combined);
+      }
+    }
+    driveRecorder = rec;
+    rec.ondataavailable = (e) => { if(e.data && e.data.size > 0) sessionChunks.push(e.data); };
+    rec.start(1000); // 1s ekakata patta chunk ekak buffer ekata dala thiyaganna (data loss wenna dena ne)
+  }
+
+  async function finishSessionRecording(){
+    recordingActive = false;
+    stopRecordingTicker();
+    if(!driveRecorder || driveRecorder.state === 'inactive'){
+      return;
+    }
+    const wasDriveEnabled = driveEnabled;
+    await new Promise((resolve) => {
+      driveRecorder.onstop = resolve;
+      driveRecorder.stop();
+    });
+    if(!sessionChunks.length) return;
+    const fullBlob = new Blob(sessionChunks, { type: 'video/webm' });
+    sessionChunks = [];
+    if(wasDriveEnabled){
+      await uploadFullRecordingToDrive(fullBlob);
+    } else {
+      saveFullRecordingToDevice(fullBlob);
+    }
+  }
+
+  function stopDriveRecording(){
+    driveEnabled = false;
+  }
+
+  $('driveBtn').onclick = () => {
+    if(!driveConfigured()){
+      alert('Google Drive auto-save use කරන්න කලින්, index.html එකේ GOOGLE_CLIENT_ID එක ඔබේම Google Cloud OAuth Client ID එකෙන් replace කරන්න.');
+      return;
+    }
+    if(driveEnabled){
+      driveEnabled = false;
+      $('driveBtn').classList.remove('on-highlight');
+      showDriveStatus('💾 Stream එක ඉවර උනාම device gallery එකට save වෙනවා');
+      return;
+    }
+    const begin = () => {
+      driveEnabled = true;
+      $('driveBtn').classList.add('on-highlight');
+      showDriveStatus('☁️ Stream එක ඉවර උනාම Drive එකට save වෙනවා');
+    };
+    if(driveAccessToken) begin();
+    else ensureDriveTokenClient(begin);
+  };
+
+  async function stopScreenShare(){
+    if(screenStream) screenStream.getTracks().forEach(t => t.stop());
+    disconnectScreenAudio();
+    usingScreen = false;
+    $('screenBtn').classList.remove('on-highlight');
+    if(localStream) await replaceOutgoingTrack('video', localStream.getVideoTracks()[0]);
+    setRemoteVideoSrc(localStream);
+    mirrorOn = true;
+    applyMirror(); // camera ekata apith return unahama default widiyata ayeth mirror karanna (mirrorBtn eken change karanna puluwan)
+  }
+
+  $('endBtn').onclick = async () => {
+    if(confirm('Stream එක නවත්වන්නද?')){
+      $('endBtn').disabled = true;
+      $('endBtn').textContent = 'Save වෙමින්...';
+      intentionalClose = true;
+      await finishSessionRecording();
+      releaseWakeLock();
+      ws.close();
+      if(localStream) localStream.getTracks().forEach(t=>t.stop());
+      if(screenStream) screenStream.getTracks().forEach(t=>t.stop());
+      if(coHostPC){ try{ coHostPC.close(); }catch(e){} coHostPC = null; }
+      location.reload();
+    }
+  };
+
+  // ===================== CHAT =====================
+  function setChatUnread(show){
+    document.querySelectorAll('.chat-unread-dot').forEach(d => { d.style.display = show ? 'block' : 'none'; });
+  }
+  function addChatMessage(msg){
+    const div = document.createElement('div');
+    div.className = 'msg';
+    const who = document.createElement('span');
+    who.className = 'who' + (msg.role === 'host' ? ' host' : '');
+    who.textContent = msg.name + (msg.role === 'host' ? ' (Host)' : '') + ': ';
+    div.appendChild(who);
+    div.appendChild(document.createTextNode(msg.text));
+    $('chatMessages').appendChild(div);
+    $('chatMessages').scrollTop = $('chatMessages').scrollHeight;
+    // Chat panel eka open karala nathnam, chat icon eka lagin podi dot ekak
+    // penna denawa - message eka ava kiyala penna, thawa message eka open
+    // karanakan tell karanawa (unread badge, Zoom/Meet wage).
+    if(openPanelName !== 'chat') setChatUnread(true);
+  }
+  function addSystemMessage(text){
+    const div = document.createElement('div');
+    div.className = 'msg system';
+    div.textContent = text;
+    $('chatMessages').appendChild(div);
+    $('chatMessages').scrollTop = $('chatMessages').scrollHeight;
+  }
+
+  function sendChat(){
+    const val = $('chatInput').value.trim();
+    if(!val) return;
+    if(!chatEnabled && !isHost) return;
+    ws.send(JSON.stringify({ type:'chat', text: val }));
+    $('chatInput').value = '';
+  }
+  $('chatSendBtn').onclick = sendChat;
+  $('chatInput').addEventListener('keydown', (e) => { if(e.key === 'Enter') sendChat(); });
+
+  function updateChatUI(){
+    const blocked = !chatEnabled && !isHost;
+    $('chatInput').disabled = blocked;
+    $('chatSendBtn').disabled = blocked;
+    $('chatDisabledNote').classList.toggle('hidden', !blocked);
+    if(isHost){
+      $('toggleChatBtn').textContent = chatEnabled ? 'Chat Disable කරන්න' : 'Chat Enable කරන්න';
+    }
+  }
+
+  $('toggleChatBtn').onclick = () => {
+    ws.send(JSON.stringify({ type:'toggle-chat', enabled: !chatEnabled }));
+  };
+
+  // ===================== PARTICIPANTS =====================
+  function renderParticipants(list){
+    const ul = $('participantList');
+    ul.innerHTML = '';
+    if(list.length === 0){
+      const li = document.createElement('li');
+      li.textContent = 'තවම කිසිම student කෙනෙක් join වී නැත';
+      li.style.color = 'var(--muted)';
+      ul.appendChild(li);
+      return;
+    }
+    list.forEach(p => {
+      const li = document.createElement('li');
+      const label = document.createElement('span');
+      label.style.flex = '1';
+      const waiting = p.status === 'waiting';
+      label.innerHTML = `<span class="dot" style="${waiting ? 'background:#ffb020' : ''}"></span> ${p.name}${waiting ? ' <small style="color:var(--muted)">(Waiting Room)</small>' : ''}`;
+      li.appendChild(label);
+
+      if(isHost){
+        if(!studentForceState[p.id]) studentForceState[p.id] = { mic:true, cam:true };
+        const st = studentForceState[p.id];
+        const ctrlWrap = document.createElement('span');
+        ctrlWrap.className = 'stu-controls';
+
+        const micBtn = document.createElement('button');
+        micBtn.className = 'stu-mini-btn' + (!st.mic ? ' locked' : '');
+        micBtn.dataset.field = 'mic';
+        micBtn.innerHTML = ICONS.mic;
+        micBtn.title = 'මේ student ගේ mic එක mute/unmute + lock/unlock කරන්න';
+        micBtn.onclick = () => forceStudentField(p.id, 'mic', micBtn);
+
+        const camBtn = document.createElement('button');
+        camBtn.className = 'stu-mini-btn' + (!st.cam ? ' locked' : '');
+        camBtn.dataset.field = 'cam';
+        camBtn.innerHTML = ICONS.cam;
+        camBtn.title = 'මේ student ගේ camera එක disable/enable + lock/unlock කරන්න';
+        camBtn.onclick = () => forceStudentField(p.id, 'cam', camBtn);
+
+        const waitBtn = document.createElement('button');
+        waitBtn.className = 'stu-mini-btn';
+        waitBtn.innerHTML = waiting ? ICONS.resume : ICONS.waiting;
+        waitBtn.title = waiting ? 'Class එකට ආයෙත් ගන්න' : 'Waiting Room එකට දාන්න';
+        waitBtn.onclick = () => toggleWaitingRoom(p.id, waitBtn);
+
+        const removeBtn = document.createElement('button');
+        removeBtn.className = 'stu-mini-btn danger';
+        removeBtn.innerHTML = ICONS.remove;
+        removeBtn.title = 'මේ student ව Remove කරන්න';
+        removeBtn.onclick = () => removeStudent(p.id);
+
+        // ---- Co-host promote/revoke ----
+        const isThisCoHost = p.id === myCoHostId;
+        const coHostBtn = document.createElement('button');
+        coHostBtn.className = 'stu-mini-btn' + (isThisCoHost ? ' on-highlight' : '');
+        coHostBtn.textContent = isThisCoHost ? 'Co-host ✕' : 'Co-host';
+        coHostBtn.title = isThisCoHost ? 'මේ student ගේ Co-host තත්ත්වය ඉවත් කරන්න' : 'මේ student ව Co-host කරන්න';
+        coHostBtn.style.fontSize = '11px';
+        coHostBtn.onclick = () => {
+          if(isThisCoHost) ws.send(JSON.stringify({ type:'revoke-cohost', target: p.id }));
+          else ws.send(JSON.stringify({ type:'make-cohost', target: p.id }));
+        };
+        ctrlWrap.appendChild(coHostBtn);
+
+        // ---- Allow/disallow that co-host to screen share (only shown for the current co-host) ----
+        if(isThisCoHost){
+          const allowBtn = document.createElement('button');
+          allowBtn.className = 'stu-mini-btn' + (coHostScreenPermission ? ' on-highlight' : '');
+          allowBtn.textContent = '🖥️';
+          allowBtn.style.fontSize = '11px';
+          allowBtn.title = coHostScreenPermission ? 'Co-host ගේ Screen Share අවසරය ඉවත් කරන්න' : 'Co-host ට Screen Share කිරීමට අවසර දෙන්න';
+          allowBtn.onclick = () => {
+            ws.send(JSON.stringify({ type:'allow-cohost-screen', value: !coHostScreenPermission }));
+          };
+          ctrlWrap.appendChild(allowBtn);
+        }
+
+        ctrlWrap.appendChild(micBtn);
+        ctrlWrap.appendChild(camBtn);
+        ctrlWrap.appendChild(waitBtn);
+        ctrlWrap.appendChild(removeBtn);
+        li.appendChild(ctrlWrap);
+      }
+      ul.appendChild(li);
+    });
+  }
+
+  // ===================== POLL =====================
+  // Host AND co-host are both allowed to create/send/end polls.
+  // A student can answer a poll only ONCE - the server is the source of truth
+  // for that (it rejects a second 'poll-answer' for the same poll), and we
+  // also lock the UI client-side right after a successful submit.
+  let currentPollId = null;      // (student) id of the poll currently shown
+  let hasAnsweredCurrentPoll = false;
+  let myPollAnswerIdx = null;
+
+  function canManagePoll(){ return isHost || isCoHost; }
+
+  function pollEsc(s){
+    const d = document.createElement('div');
+    d.textContent = s == null ? '' : String(s);
+    return d.innerHTML;
+  }
+
+  function addPollOptionRow(value){
+    const wrap = $('pollOptionsWrap');
+    const row = document.createElement('div');
+    row.className = 'poll-option-input-row';
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.placeholder = 'Option එක ලියන්න';
+    input.maxLength = 120;
+    if(value) input.value = value;
+    const rm = document.createElement('button');
+    rm.type = 'button';
+    rm.className = 'poll-remove-opt';
+    rm.textContent = '✕';
+    rm.title = 'මේ option එක අයින් කරන්න';
+    rm.onclick = () => {
+      if($('pollOptionsWrap').children.length > 2){ row.remove(); }
+    };
+    row.appendChild(input);
+    row.appendChild(rm);
+    wrap.appendChild(row);
+  }
+
+  function resetPollCreateBox(){
+    $('pollQuestionInput').value = '';
+    $('pollOptionsWrap').innerHTML = '';
+    addPollOptionRow('');
+    addPollOptionRow('');
+    $('pollCreateError').textContent = '';
+  }
+
+  // Shows/hides the "create a poll" form and the "end poll" button based on
+  // whether the current user is the host or the current co-host.
+  function updatePollControlsVisibility(){
+    const manage = canManagePoll();
+    $('pollCreateBox').classList.toggle('hidden', !manage);
+    if(manage && $('pollOptionsWrap').children.length === 0) resetPollCreateBox();
+  }
+
+  $('pollAddOptBtn').onclick = () => {
+    if($('pollOptionsWrap').children.length >= 8) return;
+    addPollOptionRow('');
+  };
+
+  $('pollSendBtn').onclick = () => {
+    const question = $('pollQuestionInput').value.trim();
+    const options = [...$('pollOptionsWrap').querySelectorAll('input')]
+      .map(i => i.value.trim()).filter(v => v.length > 0);
+    if(!question){ $('pollCreateError').textContent = 'ප්‍රශ්නය ලියන්න.'; return; }
+    if(options.length < 2){ $('pollCreateError').textContent = 'අඩුම තරමින් options 2ක් ඕන.'; return; }
+    $('pollCreateError').textContent = '';
+    ws.send(JSON.stringify({ type:'create-poll', question, options }));
+  };
+
+  $('pollEndBtn').onclick = () => {
+    ws.send(JSON.stringify({ type:'end-poll' }));
+  };
+
+  // Renders a percentage bar chart for a poll's current tally.
+  function renderPollBars(question, options, counts, percentages, total, myAnswerIdx){
+    let html = `<div class="poll-question">${pollEsc(question)}</div>`;
+    options.forEach((opt, i) => {
+      const pct = percentages && percentages[i] != null ? percentages[i] : 0;
+      const cnt = counts && counts[i] != null ? counts[i] : 0;
+      const answered = myAnswerIdx === i;
+      html += `
+        <div class="poll-bar-row${answered ? ' answered' : ''}">
+          <div class="poll-bar-label">
+            <span class="poll-opt-name">${answered ? '✓ ' : ''}${pollEsc(opt)}</span>
+            <span class="poll-opt-pct">${pct}% (${cnt})</span>
+          </div>
+          <div class="poll-bar-track"><div class="poll-bar-fill" style="width:${pct}%"></div></div>
+        </div>`;
+    });
+    html += `<div id="pollTotalNote">මුළු පිළිතුරු: ${total || 0}</div>`;
+    return html;
+  }
+
+  // ---- Host / Co-host: live tally view (updates as students answer) ----
+  function renderControllerPollLive(msg){
+    const area = $('pollLiveArea');
+    if(!msg){ area.innerHTML = ''; $('pollEndBtn').classList.add('hidden'); return; }
+    area.innerHTML = renderPollBars(msg.question, msg.options, msg.counts, msg.percentages, msg.total, null);
+    $('pollEndBtn').classList.toggle('hidden', !msg.open);
+  }
+
+  // ---- Student: voting form / results view ----
+  function renderStudentPollArea(){
+    const area = $('pollLiveArea');
+    if(!currentPollId){
+      area.innerHTML = '<div id="pollEmptyNote">දැනට active poll එකක් නැත</div>';
+      return;
+    }
+  }
+
+  function showStudentPollOptions(question, options, open){
+    const area = $('pollLiveArea');
+    let html = `<div class="poll-question">${pollEsc(question)}</div>`;
+    options.forEach((opt, i) => {
+      html += `<button type="button" class="poll-option-btn" data-idx="${i}" ${open ? '' : 'disabled'}>${pollEsc(opt)}</button>`;
+    });
+    if(!open) html += `<div id="pollEmptyNote">මේ poll එක අවසන් කර ඇත</div>`;
+    area.innerHTML = html;
+    area.querySelectorAll('.poll-option-btn').forEach(btn => {
+      btn.onclick = () => {
+        if(hasAnsweredCurrentPoll) return;
+        area.querySelectorAll('.poll-option-btn').forEach(b => b.setAttribute('disabled', 'disabled'));
+        btn.classList.add('selected');
+        ws.send(JSON.stringify({ type:'poll-answer', pollId: currentPollId, optionIndex: Number(btn.dataset.idx) }));
+      };
+    });
+  }
+
+  function showStudentPollResult(msg, ended){
+    hasAnsweredCurrentPoll = !ended ? true : hasAnsweredCurrentPoll;
+    myPollAnswerIdx = msg.yourAnswer != null ? msg.yourAnswer : myPollAnswerIdx;
+    const area = $('pollLiveArea');
+    let html = renderPollBars(msg.question, msg.options, msg.counts, msg.percentages, msg.total, myPollAnswerIdx);
+    if(ended){
+      html += `<div id="pollAnsweredNote" style="color:var(--muted)">📌 Poll එක Host විසින් අවසන් කර ඇත</div>`;
+    } else {
+      html += `<div id="pollAnsweredNote">✅ ඔබ දැනටමත් Answer කර ඇත - Results ඔබට පෙන්වයි</div>`;
+    }
+    area.innerHTML = html;
+  }
+
+  // ===================== FLOATING POPUP (Chat / Participants / Students / Poll) =====================
+  const PANEL_TITLES = { chat:'💬 Chat', people:'👥 Participants', students:'🎓 Students', poll:'📊 Poll', settings:'⚙️ Settings' };
+  let openPanelName = null;
+
+  function showPanelContent(name){
+    $('panelChat').classList.toggle('hidden', name !== 'chat');
+    $('panelPeople').classList.toggle('hidden', name !== 'people');
+    $('panelStudents').classList.toggle('hidden', name !== 'students');
+    $('panelPoll').classList.toggle('hidden', name !== 'poll');
+    $('panelSettings').classList.toggle('hidden', name !== 'settings');
+    $('floatingPanelTitle').textContent = PANEL_TITLES[name] || '';
+  }
+
+  function setPanelButtonsActive(name){
+    document.querySelectorAll('[data-panel]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.panel === name);
+    });
+  }
+
+  function openFloatingPanel(name){
+    openPanelName = name;
+    showPanelContent(name);
+    setPanelButtonsActive(name);
+    $('floatingPanel').classList.remove('hidden');
+    if(name === 'chat') setChatUnread(false);
+  }
+
+  function closeFloatingPanel(){
+    openPanelName = null;
+    $('floatingPanel').classList.add('hidden');
+    setPanelButtonsActive(null);
+  }
+
+  function togglePanel(name){
+    if(openPanelName === name) closeFloatingPanel();
+    else openFloatingPanel(name);
+  }
+
+  document.querySelectorAll('[data-panel]').forEach(btn => {
+    btn.onclick = () => togglePanel(btn.dataset.panel);
+  });
+  $('floatingPanelClose').onclick = closeFloatingPanel;
+
+  // ===================== SCREEN WAKE LOCK =====================
+  // Meeting eka live wenakota device screen eka auto-lock/off wenna dena ne.
+  let wakeLock = null;
+
+  async function requestWakeLock(){
+    try{
+      if('wakeLock' in navigator){
+        wakeLock = await navigator.wakeLock.request('screen');
+        wakeLock.addEventListener('release', () => { wakeLock = null; });
+      }
+    }catch(e){
+      console.warn('Wake Lock request failed:', e);
+    }
+  }
+
+  function releaseWakeLock(){
+    if(wakeLock){
+      wakeLock.release().catch(()=>{});
+      wakeLock = null;
+    }
+  }
+
+  // Tab eka hide karala ayeth open karahama (app minimize karala aye enakota),
+  // browser auto release karana wake lock eka ayeth ganna oni.
+  document.addEventListener('visibilitychange', async () => {
+    if(wakeLock === null && document.visibilityState === 'visible' && $('app').classList.contains('live')){
+      await requestWakeLock();
+    }
+    // Tab eka aye visible unama, AudioContext eka mokakhari heta suspend
+    // wela thibba nam, force resume karanawa - recording/live audio silent
+    // wenna dena ne.
+    if(document.visibilityState === 'visible' && audioCtx && audioCtx.state === 'suspended'){
+      audioCtx.resume().catch(()=>{});
+    }
+    // Reconnect immediately (instead of waiting for the next retry timer)
+    // when the tab regains focus, so the "Offline" badge clears fast.
+    if(document.visibilityState === 'visible' && ws && ws.readyState !== WebSocket.OPEN && ws.readyState !== WebSocket.CONNECTING){
+      scheduleReconnect(true);
+    }
+  });
+  // Defensive: some browsers suspend AudioContexts under memory/power pressure
+  // even mid-session. Check every 5s and resume if needed - keeps the mixed
+  // mic+system-audio track alive for the whole recording.
+  setInterval(() => {
+    if(audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(()=>{});
+  }, 5000);
+
+  // ===================== FULL SCREEN =====================
+  const stageEl = document.querySelector('.stage');
+
+  function isFullscreen(){
+    return !!(document.fullscreenElement || document.webkitFullscreenElement);
+  }
+
+  function enterFullscreen(el){
+    if(el.requestFullscreen) return el.requestFullscreen();
+    if(el.webkitRequestFullscreen) return el.webkitRequestFullscreen(); // Safari/iOS
+  }
+
+  function exitFullscreen(){
+    if(document.exitFullscreen) return document.exitFullscreen();
+    if(document.webkitExitFullscreen) return document.webkitExitFullscreen();
+  }
+
+  $('fullscreenBtn').onclick = () => {
+    if(!isFullscreen()) enterFullscreen(stageEl);
+    else exitFullscreen();
+  };
+
+  function updateFullscreenBtnLabel(){
+    $('fullscreenBtn').textContent = isFullscreen() ? '⛶ Exit Full Screen' : '⛶ Full Screen';
+  }
+
+  // ===================== TAP VIDEO TO SHOW/HIDE LIVE BADGE + CONTROLS =====================
+  // Student viewing experience only (Zoom/YouTube style): tap once on the
+  // stream to hide the "LIVE" badge and the bottom controls bar for a
+  // clean, unobstructed view; tap again to bring them back.
+  let chromeHidden = false;
+  $('videoWrap').addEventListener('click', (e) => {
+    // Hosts keep controls always visible in normal (non-fullscreen) mode -
+    // this tap-to-hide behavior is for the clean viewing/full-screen experience.
+    if(isHost && !isFullscreen()) return;
+    if(e.target.closest('#selfViewWrap') || e.target.closest('#waitingRoomOverlay')) return;
+    chromeHidden = !chromeHidden;
+    stageEl.classList.toggle('chrome-hidden', chromeHidden);
+  });
+
+  // Entering full screen: start with the LIVE badge + controls bar hidden
+  // right away (Zoom/Meet style clean playback). Tap the video to bring
+  // them back; tap again to hide. Exiting full screen always restores them.
+  function handleFullscreenChange(){
+    updateFullscreenBtnLabel();
+    if(isFullscreen()){
+      chromeHidden = true;
+      stageEl.classList.add('chrome-hidden');
+    } else {
+      chromeHidden = false;
+      stageEl.classList.remove('chrome-hidden');
+    }
+  }
+  document.addEventListener('fullscreenchange', handleFullscreenChange);
+  document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
+
+  // ===================== SHARE MEETING CODE =====================
+  $('shareLink').onclick = () => {
+    if(!myMeetingCode) return;
+    const shareText = `Meeting Code: ${myMeetingCode}\nLink: ${location.origin}`;
+    navigator.clipboard.writeText(shareText).then(() => {
+      const prev = $('shareLink').textContent;
+      $('shareLink').textContent = '✅ Copy වුනා!';
+      setTimeout(()=> $('shareLink').textContent = prev, 1500);
+    });
+  };
+})();
+</script>
+</body>
+</html>
